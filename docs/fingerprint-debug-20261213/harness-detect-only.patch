@@ -1,0 +1,69 @@
+--- /home/yishan/elish-fp-work/goodix-fp-spi-linux/harness/gfharness.c	2026-12-12 20:12:41.241164409 +0800
++++ /tmp/elish-fp-debug/gfharness-detect.c	2026-12-13 12:58:56.419695242 +0800
+@@ -160,6 +160,7 @@
+ /* Power the sensor up and return the fd, which must stay open. */
+ static int sensor_power_up(void)
+ {
++	if (getenv("GF_ALREADY_POWERED")) return open("/dev/null", O_RDONLY);
+ 	uint32_t clk = 0;
+ 	int fd;
+ 
+@@ -186,7 +187,7 @@
+ 	 * came back BAD_PARAMS while the same command sent a few seconds later
+ 	 * succeeded, so wait longer before driving it.
+ 	 */
+-	usleep(500000);
++	usleep(getenv("GF_SETTLE_MS") ? strtoul(getenv("GF_SETTLE_MS"), NULL, 0) * 1000 : 500000);
+ 
+ 	printf("sensor powered up (%s held open)\n", GF_DEV);
+ 
+@@ -474,6 +475,11 @@
+ 
+ 	if (in)
+ 		memcpy(payload.va, in, payload_len);
++	if (cmd == 1000 && payload_len >= 520) {
++		unsigned mode = getenv("GF_DETECT_MODE") ? strtoul(getenv("GF_DETECT_MODE"), NULL, 0) : 4;
++		((uint8_t *)payload.va)[512] = mode;
++		printf("DETECT_SENSOR payload[512]=%u\n", mode);
++	}
+ 
+ 	/*
+ 	 * Nothing is poisoned. It is tempting to fill the response area so an
+@@ -2098,6 +2104,7 @@
+ int main(int argc, char **argv)
+ {
+ 	const char *app = "gfenu";
++	int do_detect = 0;
+ 	int do_invoke = 0, do_bringup = 0, do_enroll = 0, do_capture = 0;
+ 	int capture_secs = 30;
+ 	int fd, session;
+@@ -2113,7 +2120,9 @@
+ 
+ 	while (argc > 1 && argv[1][0] == '-' && strcmp(argv[1], "--supp") &&
+ 	       strcmp(argv[1], "--load") && strcmp(argv[1], "--power")) {
+-		if (!strcmp(argv[1], "--invoke"))
++		if (!strcmp(argv[1], "--detect"))
++			do_detect = 1;
++		else if (!strcmp(argv[1], "--invoke"))
+ 			do_invoke = 1;
+ 		else if (!strcmp(argv[1], "--bringup"))
+ 			do_bringup = 1;
+@@ -2181,10 +2190,17 @@
+ 	 * valid one, so the request layout is not yet right. Pass --invoke
+ 	 * when you are willing to spend a reboot on finding out.
+ 	 */
+-	if (do_bringup || do_enroll || do_capture || do_remove ||
++	if (do_detect || do_bringup || do_enroll || do_capture || do_remove ||
+ 	    do_enumerate) {
+ 		int gf = sensor_power_up();
+ 
++		if (do_detect) {
++			if (gf < 0) return 1;
++			int rc = invoke(fd, session, 1000, 520);
++			close(gf);
++			return rc < 0 ? 1 : 0;
++		}
++
+ 		/*
+ 		 * Enrolment only means anything after the sensor has been
+ 		 * brought up, so it always follows the same sequence rather

@@ -1,0 +1,35 @@
+[   12.375893] fpc1020 soc:fingerprint_fpc: fpc set power_cfg: 0, rc: 0
+[   12.375896] fpc1020 soc:fingerprint_fpc: fpc request_vreg_gpio --->: enter!
+[   12.375901] fpc1020 soc:fingerprint_fpc: failed to get 'fpc,gpio_vdd1v8'
+[   12.375907] fpc1020 soc:fingerprint_fpc: fpc vdd1v8 gpio get failed! 
+[   12.375909] fpc1020 soc:fingerprint_fpc: fpc vreg gpio requested successfully!
+[   12.375922] fpc1020 soc:fingerprint_fpc: fpc irq gpio applied at  1123
+[   12.375923] fpc1020 soc:fingerprint_fpc: fpc irq gpio requested successfully!
+[   12.376067] fpc1020 soc:fingerprint_fpc: fpc requested irq 404
+[   12.376068] fpc1020 soc:fingerprint_fpc: fpc request_vreg_gpio <---: exit!
+[   12.376072] fpc1020 soc:fingerprint_fpc: fpc device_prepare --->: enter, for enable power! 
+[   12.376073] fpc1020 soc:fingerprint_fpc: fpc irq_setup --->: enter, for enable irq!
+[   12.376073] fpc1020 soc:fingerprint_fpc: fpc irq_setup irq_gpio is validate!
+[   12.376075] fpc1020 soc:fingerprint_fpc: fpc irq_gpio is enable. 
+[   12.376076] fpc1020 soc:fingerprint_fpc: fpc irq_setup <---: exit!
+[   12.376087] fpc1540: Try to enable fp_vdd_vreg
+[   12.376106] fpc1020 soc:fingerprint_fpc: Linked as a consumer to regulator.40
+[   12.376575] fpc1540: fp_vdd_vreg is enabled!
+[   12.388804] fpc1020 soc:fingerprint_fpc: IRQ after reset 1
+[   12.452557] QSEECOM: qseecom_load_app: App (fpcenu) does'nt exist, loading apps for first time
+[   12.505440] QSEECOM: qseecom_load_app: App with id 13 (fpcenu) now loaded
+[   23.473262] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> enable
+[   64.155093] fpc1540: fpc1020_irq_handler enter fingerdown & fb_black then schedule_work
+[   64.155616] fpc1540: notification_work: unblank
+[   64.157205] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> disable
+[  186.380146] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> enable
+[  186.713930] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> disable
+[  188.628057] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> enable
+[  188.646289] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> disable
+[  190.137317] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> enable
+[  190.216458] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> disable
+[  190.690647] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> enable
+[  190.758218] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> disable
+[  191.434380] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> enable
+[  191.486384] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> disable
+[  192.107556] fpc1020 soc:fingerprint_fpc: fingerdown_wait_set -> enable

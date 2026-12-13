@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Denial
+Comment=Denial Wayland desktop
+Exec=denial-session
+Type=Application
+DesktopNames=Denial

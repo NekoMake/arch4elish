@@ -1,0 +1,14 @@
+[    0.144488] qcom_scm firmware:scm: qseecom: found qseecom with version 0x1402000
+[    0.144716] qcom_scm firmware:scm: qseecom: untested machine, skipping
+[    0.790707] input: uinput-goodix as /devices/platform/fingerprint/input/input0
+[    8.742904] qcom_scm firmware:scm: qseecom: listener 10 sb phys 0x00000000fe200000 len 20480 (above 4G: 0)
+[    8.743710] qcom_scm firmware:scm: qseecom: listener 28672 sb phys 0x00000000fe205000 len 516096 (above 4G: 0)
+[    8.957407] qcom_qseecom_tee qcom_qseecom_tee: loaded 'gfenu' as app 4
+[  461.398683] qcom_scm firmware:scm: qcom_scm_qseecom_call: owner=32, svc=1, cmd=2, result=0, type=ee01, data=4
+[  462.628802] qcom_scm firmware:scm: qcom_scm_qseecom_call: owner=32, svc=1, cmd=3, result=4294967295, type=0, data=0
+[  462.718396] qcom_scm firmware:scm: qcom_scm_qseecom_call: owner=32, svc=1, cmd=1, result=0, type=ee01, data=5
+[  462.718558] qcom_qseecom_tee qcom_qseecom_tee: loaded 'gfenu' as app 5
+[  462.785807] qcom_scm firmware:scm: qcom_scm_qseecom_call: owner=30, svc=0, cmd=1, result=0, type=ee01, data=5
+[  462.806121] qcom_scm firmware:scm: qcom_scm_qseecom_call: owner=30, svc=0, cmd=1, result=0, type=ee01, data=5
+[  462.824740] qcom_scm firmware:scm: qcom_scm_qseecom_call: owner=30, svc=0, cmd=1, result=0, type=ee01, data=5
+[  462.844936] qcom_scm firmware:scm: qcom_scm_qseecom_call: owner=30, svc=0, cmd=1, result=0, type=ee01, data=5

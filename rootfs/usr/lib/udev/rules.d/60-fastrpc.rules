@@ -1,0 +1,4 @@
+# Qualcomm FastRPC nodes: hexagonrpcd (fastrpc user) serves sensor DSP
+KERNEL=="fastrpc-sdsp", SUBSYSTEM=="misc", GROUP="fastrpc", MODE="0660"
+KERNEL=="fastrpc-adsp", SUBSYSTEM=="misc", GROUP="fastrpc", MODE="0660"
+KERNEL=="fastrpc-cdsp", SUBSYSTEM=="misc", GROUP="fastrpc", MODE="0660"

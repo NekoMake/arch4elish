@@ -1,0 +1,50 @@
+#!/bin/bash
+# setup-greeter.sh - run ON DEVICE: GDM -> greetd + sway(landscape) + gtkgreet + squeekboard OSK
+# Login session: Denial (denial-session). Packages: greetd greetd-gtkgreet sway squeekboard
+set -euo pipefail
+
+pacman -S --needed --noconfirm greetd greetd-gtkgreet sway squeekboard
+
+id greeter >/dev/null 2>&1 || useradd -m -s /bin/sh greeter
+mkdir -p /home/greeter && chown greeter:greeter /home/greeter
+
+echo 'd /run/greeter 700 greeter greeter -' > /etc/tmpfiles.d/greeter.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/greeter.conf
+
+mkdir -p /etc/sway
+cat > /etc/sway/greeter.conf <<'SWAY'
+output DSI-1 transform 90
+exec squeekboard
+exec gtkgreet --command denial-session --layer-shell
+seat * hide_cursor 5000
+SWAY
+
+cat > /etc/greetd/config.toml <<'CFG'
+[terminal]
+vt = 1
+
+[default_session]
+command = "/bin/sh -c '/usr/bin/sway -c /etc/sway/greeter.conf --unsupported-gpu > /tmp/sway-greetd.log 2>&1'"
+user = "greeter"
+CFG
+
+cat > /usr/share/wayland-sessions/denial.desktop <<'DSK'
+[Desktop Entry]
+Name=Denial
+Comment=Denial Wayland desktop
+Exec=denial-session
+Type=Application
+DesktopNames=Denial
+DSK
+
+# squeekboard layouts (package ships none; grab from upstream repo)
+if [ ! -d /usr/share/squeekboard/keyboards ]; then
+  mkdir -p /usr/share/squeekboard/keyboards
+  echo "NOTE: copy squeekboard keyboard yaml layouts to /usr/share/squeekboard/keyboards/"
+  echo "      (source: https://gitlab.gnome.org/World/Phosh/squeekboard data/keyboards)"
+fi
+
+systemctl disable --now gdm 2>/dev/null || true
+systemctl enable greetd.service
+systemctl restart greetd.service
+echo "greetd+sway+gtkgreet+squeekboard active. Verify: systemctl is-active greetd"

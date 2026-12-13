@@ -1,0 +1,41 @@
+_mode=host
+pkgname=libfprint-goodixqsee
+pkgver=1.94.100
+pkgrel=3
+_arches=specific
+arch=(aarch64)
+license=(LGPL-2.1-or-later)
+url="https://github.com/wrobelda/libfprint"
+pkgdesc="Library for fingerprint readers — wrobelda goodixqsee branch (Goodix GF3626 QSEE match-on-chip, elish/enuma)"
+depends=(
+    glib2
+    glibc
+    libgcc
+    libgudev
+    libgusb
+    openssl
+    pixman
+)
+makedepends=(
+    meson
+    glib2-devel
+    gobject-introspection
+    python-gobject
+)
+provides=("libfprint=${pkgver}" "libfprint-2.so=2-64")
+conflicts=(libfprint)
+source=("libfprint-goodixqsee.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    arch-meson "${srcdir}/libfprint" build \
+        -Dudev_rules=disabled \
+        -Dinstalled-tests=false \
+        -Ddoc=false \
+        -Dgtk-examples=false
+    meson compile -C build
+}
+
+package() {
+    meson install -C build --destdir "${pkgdir}"
+}

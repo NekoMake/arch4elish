@@ -1,0 +1,17 @@
+[Unit]
+Description=Restore clock from last-known-good time (no RTC)
+# Run as early as file systems are up, but let NTP correct afterwards.
+After=local-fs.target
+Before=time-sync.target
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/elish-clock-restore
+# Save on shutdown: systemd stops this unit during shutdown, so the
+# (NTP-corrected) time gets persisted for the next boot.
+ExecStop=/usr/local/bin/elish-clock-save
+
+[Install]
+WantedBy=multi-user.target

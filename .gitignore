@@ -1,0 +1,24 @@
+# === Build artifacts & caches (rebuilt locally, never publish) ===
+artifacts/
+kbs-venv/
+diagnostics/
+*.pkg.tar.xz
+*.img
+*.tar.gz
+
+# === Device-extracted blobs & big fonts ===
+# Users fetch these themselves, see README "获取设备私有文件"
+rootfs/usr/share/fonts/
+rootfs/usr/share/qcom/
+
+# === makepkg / kupfer junk ===
+src/
+pkg/
+*.rej
+*.orig
+.SRCINFO
+.srcinfo*
+
+# === editor / OS noise ===
+*.swp
+.DS_Store

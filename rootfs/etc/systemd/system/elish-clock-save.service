@@ -1,0 +1,6 @@
+[Unit]
+Description=Periodically save current time (no-RTC clock keepalive)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/elish-clock-save

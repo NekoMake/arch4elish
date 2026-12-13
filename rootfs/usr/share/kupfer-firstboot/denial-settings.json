@@ -1,0 +1,88 @@
+{
+  "appearance": {
+    "allowClientCursorSurfaces": true,
+    "colorSchemePreference": "preferDark",
+    "cursorSize": 32,
+    "glass": {
+      "appearance": "dark"
+    },
+    "shellScales": {},
+    "transparencyMode": "off"
+  },
+  "applicationEnvironment": {
+    "applications": {},
+    "default": {
+      "LANG": "zh_CN.UTF-8"
+    }
+  },
+  "color": {
+    "appGrades": {},
+    "appLuts": {},
+    "correction": true,
+    "desktopGrade": null,
+    "desktopLut": null,
+    "hdr": {},
+    "icc": {}
+  },
+  "inputDeck": {
+    "enabled": false,
+    "outputName": "DSI-1",
+    "showGpu": true
+  },
+  "keyboard": {
+    "layouts": [
+      {
+        "layout": "us",
+        "variant": ""
+      }
+    ],
+    "options": [],
+    "repeatDelayMs": 600,
+    "repeatRateHz": 25
+  },
+  "layout": {
+    "focusFollowsCursor": false,
+    "scrollingLayoutPreserveSwapSizes": true,
+    "scrollingLayoutWheelSpeed": 1.0,
+    "scrollingLayoutWheelUpDirection": "left",
+    "systemBarSide": "top",
+    "windowFrames": true,
+    "windowLayout": "stacking",
+    "workspaceCount": 4,
+    "workspaceSwitchingOrientation": "horizontal",
+    "workspacesEnabled": true
+  },
+  "localization": {
+    "locale": "simplifiedChinese",
+    "twentyFourHourClock": true
+  },
+  "mouse": {
+    "accelerationEnabled": true,
+    "naturalScrollEnabled": false,
+    "speed": 0.0
+  },
+  "osk": {
+    "activePredictionLanguage": null,
+    "autocorrect": true,
+    "keyPopup": true,
+    "predictionLanguages": [
+      "en"
+    ]
+  },
+  "power": {
+    "powerButtonAction": "blankDisplays",
+    "suspendMode": "systemDefault"
+  },
+  "revision": 41,
+  "rotationLock": {
+    "enabled": true,
+    "orientation": 0
+  },
+  "touchpad": {
+    "naturalScrollEnabled": false,
+    "scrollSpeedFactor": 1.0,
+    "scrollingLayoutSwipeSpeedFactor": 1.0,
+    "tapToClickEnabled": true
+  },
+  "version": 30
+}

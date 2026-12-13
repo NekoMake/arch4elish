@@ -1,0 +1,17 @@
+#!/bin/sh
+# First-boot provisioning: default shell, dir ownership for tmpfiles copies.
+set -u
+
+# fish as login shell for user
+if command -v fish >/dev/null 2>&1; then
+    usermod -s /usr/bin/fish user 2>/dev/null || true
+fi
+
+# make sure tmpfiles-copied dotfiles are owned by user (C sets mode but
+# ownership comes from the source tree owner = root; fix to 1000:1000)
+chown -R user:user /home/user/.config/kitty /home/user/.config/fish \
+    /home/user/.config/starship.toml /home/user/.config/mimeapps.list 2>/dev/null || true
+chgrp -R users /home/user/.config/kitty /home/user/.config/fish 2>/dev/null || true
+
+mkdir -p /var/lib/elish-firstboot-done
+touch /var/lib/elish-firstboot-done

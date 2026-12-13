@@ -1,0 +1,44 @@
+# Maintainer: Raihan Ahamed <raihan1999ahamed@gmail.com>
+_mode=cross
+_nodeps=true
+pkgname=flavour-denial
+pkgdesc="Kupfer flavour: Denial desktop with stock GDM (elish)"
+pkgver=1.0
+pkgrel=4
+_arches=all
+arch=(
+    x86_64
+    aarch64
+    armv7h
+)
+license=(GPL3)
+depends=(
+    gnome-shell
+    mutter
+    gdm
+    denial
+    gnome-control-center
+    gnome-keyring
+    vulkan-freedreno
+    thunar
+    kitty
+    fish
+    starship
+    zoxide
+    eza
+    bat
+    noto-fonts
+    noto-fonts-cjk
+    noto-fonts-emoji
+    ttf-dejavu
+)
+source=(
+    gnome-mobile.lst
+)
+sha256sums=(
+    c004553b6ebe8e820117d5061993e009b4d2a0cdbf40129cf347132336d7dc73
+)
+
+package() {
+    install -Dm644 "$srcdir"/gnome-mobile.lst "$pkgdir"/etc/kupfer/systemd/gnome-mobile.lst
+}

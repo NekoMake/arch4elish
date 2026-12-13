@@ -1,0 +1,11 @@
+[Unit]
+Description=Set fish as default shell for user (first boot)
+ConditionPathExists=!/var/lib/elish-firstboot-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/elish-firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

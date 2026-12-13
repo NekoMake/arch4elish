@@ -1,0 +1,225 @@
+--- a/sound/soc/codecs/cs35l41.h
++++ b/sound/soc/codecs/cs35l41.h
+@@ -13,6 +13,8 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/firmware.h>
++#include <linux/mutex.h>
++#include <linux/workqueue.h>
+ #include <sound/core.h>
+ #include <sound/cs35l41.h>
+ 
+@@ -33,6 +35,16 @@
+ 	int irq;
+ 	/* GPIO for /RST */
+ 	struct gpio_desc *reset_gpio;
++	/*
++	 * The amplifier's power-up handshake can time out when the DSP is
++	 * started in the same DAPM sequence.  DAPM does not retry a failed
++	 * PRE_PMU (it logs the error and keeps the widget powered), so the
++	 * retry has to happen here, once the stream is running.
++	 */
++	struct delayed_work pup_retry_work;
++	struct mutex pup_lock; /* protects amp_wanted and pup_retry_count */
++	unsigned int pup_retry_count;
++	bool amp_wanted;
+ };
+ 
+ int cs35l41_probe(struct cs35l41_private *cs35l41, const struct cs35l41_hw_cfg *hw_cfg);
+--- a/sound/soc/codecs/cs35l41.c
++++ b/sound/soc/codecs/cs35l41.c
+@@ -16,6 +16,9 @@
+ #include <linux/moduleparam.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/property.h>
++#include <linux/mutex.h>
++#include <linux/regmap.h>
++#include <linux/workqueue.h>
+ #include <sound/initval.h>
+ #include <sound/pcm.h>
+ #include <sound/pcm_params.h>
+@@ -25,6 +28,14 @@
+ 
+ #include "cs35l41.h"
+ 
++/*
++ * Number of attempts for the delayed power-up retry.  The first retry runs
++ * 150 ms after the failure, the following ones back off 300/600/1200 ms, so a
++ * permanently broken amplifier is given up on after about 2.3 s.
++ */
++#define CS35L41_PUP_RETRY_ATTEMPTS	4
++#define CS35L41_PUP_RETRY_DELAY_MS	150
++
+ static const char * const cs35l41_supplies[CS35L41_NUM_SUPPLIES] = {
+ 	"VA",
+ 	"VP",
+@@ -505,6 +516,110 @@
+ 	{ CS35L41_TEST_KEY_CTL, 0x00000033 },
+ };
+ 
++/* Record what the amplifier looked like when the power-up handshake timed out. */
++static void cs35l41_pup_diag(struct cs35l41_private *cs35l41)
++{
++	unsigned int pwr = 0, irq1 = 0, pll = 0, sp = 0;
++
++	regmap_read(cs35l41->regmap, CS35L41_PWR_CTRL1, &pwr);
++	regmap_read(cs35l41->regmap, CS35L41_IRQ1_STATUS1, &irq1);
++	regmap_read(cs35l41->regmap, CS35L41_PLL_CLK_CTRL, &pll);
++	regmap_read(cs35l41->regmap, CS35L41_SP_FORMAT, &sp);
++
++	dev_info(cs35l41->dev,
++		 "PUP timed out: PWR_CTRL1=0x%08x IRQ1_STATUS1=0x%08x PLL_CLK_CTRL=0x%08x SP_FORMAT=0x%08x\n",
++		 pwr, irq1, pll, sp);
++}
++
++/*
++ * Drop GLOBAL_EN and wait for the power-down handshake, so that the next
++ * cs35l41_global_enable(1) produces a real 0 -> 1 edge.  Without this the
++ * helper returns early ("Cannot set Global Enable - already set") and the
++ * retry would be a no-op, which would then be reported as a success.
++ *
++ * Returns 0 when GLOBAL_EN is clear, -EBUSY when the amplifier refused to
++ * drop it (a retry cannot help then, and continuing would log a false
++ * success).
++ */
++static int cs35l41_pup_drop_global_en(struct cs35l41_private *cs35l41)
++{
++	unsigned int st = 0, pwr = 0;
++
++	regmap_update_bits(cs35l41->regmap, CS35L41_PWR_CTRL1,
++			   CS35L41_GLOBAL_EN_MASK, 0);
++	regmap_read_poll_timeout(cs35l41->regmap, CS35L41_IRQ1_STATUS1, st,
++				 st & CS35L41_PDN_DONE_MASK, 1000, 100000);
++	regmap_write(cs35l41->regmap, CS35L41_IRQ1_STATUS1,
++		     CS35L41_PDN_DONE_MASK);
++
++	regmap_read(cs35l41->regmap, CS35L41_PWR_CTRL1, &pwr);
++	if (pwr & CS35L41_GLOBAL_EN_MASK) {
++		dev_warn(cs35l41->dev,
++			 "PUP retry skipped: GLOBAL_EN stuck (PWR_CTRL1=0x%08x)\n",
++			 pwr);
++		return -EBUSY;
++	}
++
++	return 0;
++}
++
++static void cs35l41_pup_retry_work(struct work_struct *work)
++{
++	struct cs35l41_private *cs35l41 = container_of(work,
++						       struct cs35l41_private,
++						       pup_retry_work.work);
++	unsigned int attempt, pwr = 0;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(cs35l41->dev);
++	if (ret < 0)
++		return;
++
++	mutex_lock(&cs35l41->pup_lock);
++	if (!cs35l41->amp_wanted) {
++		mutex_unlock(&cs35l41->pup_lock);
++		goto out;
++	}
++	attempt = ++cs35l41->pup_retry_count;
++	mutex_unlock(&cs35l41->pup_lock);
++
++	/* Someone else already brought the amplifier up in the meantime. */
++	regmap_read(cs35l41->regmap, CS35L41_PWR_CTRL1, &pwr);
++	if (pwr & CS35L41_GLOBAL_EN_MASK)
++		goto out;
++
++	regmap_multi_reg_write_bypassed(cs35l41->regmap, cs35l41_pup_patch,
++					ARRAY_SIZE(cs35l41_pup_patch));
++	ret = cs35l41_global_enable(cs35l41->dev, cs35l41->regmap,
++				    cs35l41->hw_cfg.bst_type, 1,
++				    &cs35l41->dsp.cs_dsp);
++	if (!ret) {
++		dev_info(cs35l41->dev, "PUP retry succeeded on attempt %u\n",
++			 attempt);
++		goto out;
++	}
++
++	/* No fresh edge possible: the warning is already out, stop here. */
++	if (cs35l41_pup_drop_global_en(cs35l41))
++		goto out;
++
++	if (attempt >= CS35L41_PUP_RETRY_ATTEMPTS) {
++		dev_err(cs35l41->dev, "PUP retry failed after %u attempts: %d\n",
++			attempt, ret);
++		goto out;
++	}
++
++	mutex_lock(&cs35l41->pup_lock);
++	if (cs35l41->amp_wanted)
++		schedule_delayed_work(&cs35l41->pup_retry_work,
++				      msecs_to_jiffies(CS35L41_PUP_RETRY_DELAY_MS <<
++						       attempt));
++	mutex_unlock(&cs35l41->pup_lock);
++
++out:
++	pm_runtime_put_autosuspend(cs35l41->dev);
++}
++
+ static int cs35l41_main_amp_event(struct snd_soc_dapm_widget *w,
+ 				  struct snd_kcontrol *kcontrol, int event)
+ {
+@@ -518,10 +633,34 @@
+ 						cs35l41_pup_patch,
+ 						ARRAY_SIZE(cs35l41_pup_patch));
+ 
++		cancel_delayed_work_sync(&cs35l41->pup_retry_work);
++		mutex_lock(&cs35l41->pup_lock);
++		cs35l41->amp_wanted = true;
++		cs35l41->pup_retry_count = 0;
++		mutex_unlock(&cs35l41->pup_lock);
++
+ 		ret = cs35l41_global_enable(cs35l41->dev, cs35l41->regmap, cs35l41->hw_cfg.bst_type,
+ 					    1, &cs35l41->dsp.cs_dsp);
++		/*
++		 * DAPM discards the return value of this event and keeps the widget
++		 * marked as powered, so a single timeout would silence the amplifier
++		 * until something forces a full power cycle.  Retry once the stream
++		 * is running, which is the state where the handshake succeeds.
++		 */
++		if (ret == -ETIMEDOUT &&
++		    cs35l41->hw_cfg.bst_type == CS35L41_INT_BOOST) {
++			cs35l41_pup_diag(cs35l41);
++			if (!cs35l41_pup_drop_global_en(cs35l41))
++				schedule_delayed_work(&cs35l41->pup_retry_work,
++						      msecs_to_jiffies(CS35L41_PUP_RETRY_DELAY_MS));
++		}
+ 		break;
+ 	case SND_SOC_DAPM_POST_PMD:
++		mutex_lock(&cs35l41->pup_lock);
++		cs35l41->amp_wanted = false;
++		mutex_unlock(&cs35l41->pup_lock);
++		cancel_delayed_work_sync(&cs35l41->pup_retry_work);
++
+ 		ret = cs35l41_global_enable(cs35l41->dev, cs35l41->regmap, cs35l41->hw_cfg.bst_type,
+ 					    0, &cs35l41->dsp.cs_dsp);
+ 
+@@ -1213,6 +1352,11 @@
+ 			return ret;
+ 	}
+ 
++	mutex_init(&cs35l41->pup_lock);
++	INIT_DELAYED_WORK(&cs35l41->pup_retry_work, cs35l41_pup_retry_work);
++	cs35l41->amp_wanted = false;
++	cs35l41->pup_retry_count = 0;
++
+ 	for (i = 0; i < CS35L41_NUM_SUPPLIES; i++)
+ 		cs35l41->supplies[i].supply = cs35l41_supplies[i];
+ 
+@@ -1375,6 +1519,11 @@
+ 
+ void cs35l41_remove(struct cs35l41_private *cs35l41)
+ {
++	mutex_lock(&cs35l41->pup_lock);
++	cs35l41->amp_wanted = false;
++	mutex_unlock(&cs35l41->pup_lock);
++	cancel_delayed_work_sync(&cs35l41->pup_retry_work);
++
+ 	pm_runtime_get_sync(cs35l41->dev);
+ 	pm_runtime_dont_use_autosuspend(cs35l41->dev);
+ 	pm_runtime_disable(cs35l41->dev);

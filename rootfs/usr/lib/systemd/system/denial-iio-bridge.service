@@ -1,0 +1,15 @@
+[Unit]
+Description=Denial iio-sensor-proxy bridge (org.steinerd shim)
+Documentation=https://github.com/mumuxiao722/denial-iio-bridge
+After=dbus.service iio-sensor-proxy.service
+Wants=iio-sensor-proxy.service
+
+[Service]
+Type=dbus
+BusName=org.steinerd
+ExecStart=/usr/libexec/denial-iio-bridge
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

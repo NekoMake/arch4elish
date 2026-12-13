@@ -1,0 +1,33 @@
+#!/bin/sh
+# Restore the system clock from the last-known-good time saved on disk.
+# The tablet has no battery-backed RTC: without this the clock jumps back
+# to 1972 on every boot and TLS (pacman/HTTPS) breaks before NTP catches up.
+
+set -u
+
+SAVE_DIR=/var/lib/elish-clock
+SAVE_FILE=$SAVE_DIR/last
+MIN_EPOCH=1750000000   # 2025-06; refuse absurd values
+
+[ -f "$SAVE_FILE" ] || exit 0
+
+epoch=$(cat "$SAVE_FILE" 2>/dev/null || echo 0)
+case "$epoch" in
+    ''|*[!0-9]*) exit 0 ;;
+esac
+
+now=$(date +%s)
+[ "$epoch" -lt "$MIN_EPOCH" ] && exit 0
+# saved time must not be in the future beyond 1 day (corruption guard)
+[ "$epoch" -gt $((now + 86400)) ] && exit 0
+
+# only jump forward (or fix a wild backward reset); never move a *newer*
+# running clock backwards (NTP may already have corrected it)
+[ "$epoch" -le "$now" ] || exit 0
+# no-op if current clock is already sane (>= saved - 1h tolerance)
+[ "$now" -ge $((epoch - 3600)) ] && exit 0
+
+date -s "@$epoch" >/dev/null && \
+    mkdir -p "$SAVE_DIR" && touch "$SAVE_DIR/.restored" && \
+    logger -t elish-clock "restored clock to $epoch ($(date -u))"
+exit 0

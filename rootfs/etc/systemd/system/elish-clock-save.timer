@@ -1,0 +1,10 @@
+[Unit]
+Description=Save current time every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

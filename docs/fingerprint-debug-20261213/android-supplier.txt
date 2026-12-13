@@ -1,0 +1,7 @@
+ro.boot.slot_suffix=_a
+ro.product.device=elish
+sys.boot_completed=1
+ro.hardware.fp.vendor=fpc,goodix
+persist.vendor.sys.fp.vendor=fpc
+persist.vendor.sys.fp.module=Truly
+system        1809     1 2221880   6388 0                   0 S android.hardware.biometrics.fingerprint@2.1-service

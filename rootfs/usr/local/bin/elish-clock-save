@@ -1,0 +1,17 @@
+#!/bin/sh
+# Save the current time as the last-known-good clock value.
+# Runs periodically (timer) and at shutdown (ExecStop of the restore unit).
+
+set -u
+
+SAVE_DIR=/var/lib/elish-clock
+SAVE_FILE=$SAVE_DIR/last
+MIN_EPOCH=1750000000   # 2025-06; never persist a reset (1972) clock
+
+epoch=$(date +%s)
+[ "$epoch" -lt "$MIN_EPOCH" ] && exit 0
+
+mkdir -p "$SAVE_DIR"
+tmp="$SAVE_FILE.tmp"
+echo "$epoch" > "$tmp" && mv "$tmp" "$SAVE_FILE"
+exit 0

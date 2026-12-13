@@ -1,0 +1,2 @@
+# The platform driver's bind event follows successful FPC power/reset setup.
+ACTION=="bind", SUBSYSTEM=="platform", DRIVER=="fpc_qsee_hw", ATTR{firmware_name}=="fpcenu", TAG+="systemd", ENV{SYSTEMD_WANTS}+="qsee-app-loader@fpcenu.service"

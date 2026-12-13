@@ -1,0 +1,10 @@
+{
+  "module": 10,
+  "command": 6,
+  "transport_status": 0,
+  "shared_size": 4096,
+  "hardware_id": "0x1811",
+  "device_id": "0x1800",
+  "factory": "0x10",
+  "revision": 1
+}

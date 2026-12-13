@@ -1,0 +1,62 @@
+From: arch4elish <user@arch4elish.local>
+Subject: [PATCH] arm64: dts: qcom: sm8250-xiaomi-elish: add AW8697 haptics
+
+Xiaomi Pad 5 Pro (elish) has an Awinic AW8697 LRA haptic motor on
+I2C11 (QUP SE11) @ 0x5a, with reset on GPIO130 and IRQ on GPIO129.
+
+Parameters taken from the Xiaomi Android DT (MiCode elish-r-oss,
+arch/arm64/boot/dts/vendor/qcom/xiaomi-sm8250-common.dtsi:
+vib_f0_pre=1700, vib_f0_coeff=260, vib_f0_cali_percen=7,
+vib_cont_drv_lev=38, vib_tset=0x12, vib_r_spare=0x68, vib_bstdbg
+0x30/0xeb/0xd4, vib_bemf_config 0x1008/0x03f8 -> 4104/1016 in the
+mainline layout), same values OnePlus sm8250 devices use for the
+same chip with this driver (sm8250-oneplus-common.dtsi).
+
+Note: GPIO129/130 are also referenced by the Android pinctrl as
+speaker-amp IRQ / display +5V enable respectively. The Xiaomi DT
+keeps this node disabled on later revisions; we enable it and let
+the probe result tell us whether the motor is really wired up on
+this board (probe failure is harmless, just a dmesg error).
+
+Signed-off-by: arch4elish <user@arch4elish.local>
+---
+ .../qcom/sm8250-xiaomi-elish-common.dtsi       | 23 ++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
+index 2633bef..778e15e 100644
+--- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
+@@ -871,6 +871,29 @@ backlight: backlight@11 {
+ 		kinetic,led-enable-ramp-delay-ms = <1>;
+ 		kinetic,enable-lcd-bias;
+ 	};
++
++	haptics@5a {
++		compatible = "awinic,aw8697";
++		reg = <0x5a>;
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <129 IRQ_TYPE_EDGE_FALLING>;
++		reset-gpios = <&tlmm 130 GPIO_ACTIVE_HIGH>;
++
++		awinic,f0-preset = <1700>;
++		awinic,f0-coefficient = <260>;
++		awinic,f0-calibration-percent = <7>;
++		awinic,drive-level = <38>;
++		awinic,f0-detection-play-time = <5>;
++		awinic,f0-detection-wait-time = <3>;
++		awinic,f0-detection-repeat = <2>;
++		awinic,f0-detection-trace = <15>;
++		awinic,boost-debug = /bits/ 8 <0x30 0xeb 0xd4>;
++		awinic,tset = /bits/ 8 <0x12>;
++		awinic,r-spare = /bits/ 8 <0x68>;
++		awinic,bemf-upper-threshold = <4104>;
++		awinic,bemf-lower-threshold = <1016>;
++	};
+ };
+
+ &i2c13 {
+--
+2.47.0
+

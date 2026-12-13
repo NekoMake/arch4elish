@@ -1,0 +1,246 @@
+#!/usr/bin/python3
+# Denial iio-sensor-proxy bridge.
+#
+# Denial reads orientation, light and proximity from Phonewave's steinerd
+# (org.steinerd.Sensors1).  This service exposes the same interface backed by
+# net.hadess.SensorProxy (iio-sensor-proxy), so Denial gets rotation and
+# automatic brightness on rootfs images that do not package steinerd.
+#
+# The orientation strings are identical on both sides: normal, left-up,
+# right-up, bottom-up.
+
+import signal
+import sys
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+SERVICE = "org.steinerd"
+PATH = "/org/steinerd"
+IFACE = "org.steinerd.Sensors1"
+
+IIO_NAME = "net.hadess.SensorProxy"
+IIO_PATH = "/net/hadess/SensorProxy"
+IIO_IFACE = "net.hadess.SensorProxy"
+
+XML = """
+<node>
+  <interface name="org.steinerd.Sensors1">
+    <method name="Claim">
+      <arg type="s" direction="in"/>
+    </method>
+    <method name="Release">
+      <arg type="s" direction="in"/>
+    </method>
+    <property name="HasOrientation" type="b" access="read"/>
+    <property name="Orientation" type="s" access="read"/>
+    <property name="HasLight" type="b" access="read"/>
+    <property name="Light" type="d" access="read"/>
+    <property name="HasProximity" type="b" access="read"/>
+    <property name="Near" type="b" access="read"/>
+  </interface>
+</node>
+"""
+
+# sensor name -> (claim method, release method)
+SENSORS = {
+    "orientation": ("ClaimAccelerometer", "ReleaseAccelerometer"),
+    "light": ("ClaimLight", "ReleaseLight"),
+    "proximity": ("ClaimProximity", "ReleaseProximity"),
+}
+
+TYPES = {
+    "HasOrientation": "b",
+    "Orientation": "s",
+    "HasLight": "b",
+    "Light": "d",
+    "HasProximity": "b",
+    "Near": "b",
+}
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+class Bridge:
+    def __init__(self, connection):
+        self.connection = connection
+        self.claimed = set()
+        self.registered = None
+        self.values = {
+            "HasOrientation": False,
+            "Orientation": "undefined",
+            "HasLight": False,
+            "Light": 0.0,
+            "HasProximity": False,
+            "Near": False,
+        }
+
+        self.iio = Gio.DBusProxy.new_for_bus_sync(
+            Gio.BusType.SYSTEM,
+            Gio.DBusProxyFlags.NONE,
+            None,
+            IIO_NAME,
+            IIO_PATH,
+            IIO_IFACE,
+            None,
+        )
+        self.iio.connect("g-properties-changed", self.on_iio_changed)
+
+        node = Gio.DBusNodeInfo.new_for_xml(XML)
+        self.registered = connection.register_object(
+            PATH,
+            node.interfaces[0],
+            self.on_method_call,
+            self.on_get_property,
+            None,
+        )
+        self.refresh(set(self.values), emit=False)
+
+    # --- iio-sensor-proxy -------------------------------------------------
+
+    def iio_bool(self, name, default=False):
+        value = self.iio.get_cached_property(name)
+        return value.get_boolean() if value is not None else default
+
+    def iio_string(self, name, default="undefined"):
+        value = self.iio.get_cached_property(name)
+        return value.get_string() if value is not None else default
+
+    def iio_double(self, name, default=0.0):
+        value = self.iio.get_cached_property(name)
+        return value.get_double() if value is not None else default
+
+    def read_all(self):
+        return {
+            "HasOrientation": self.iio_bool("HasAccelerometer"),
+            "Orientation": self.iio_string("AccelerometerOrientation"),
+            "HasLight": self.iio_bool("HasAmbientLight"),
+            "Light": self.iio_double("LightLevel"),
+            "HasProximity": self.iio_bool("HasProximity"),
+            "Near": self.iio_bool("ProximityNear"),
+        }
+
+    def refresh(self, names, emit=True):
+        fresh = self.read_all()
+        changed = {}
+        for name in names:
+            if name in fresh and fresh[name] != self.values[name]:
+                self.values[name] = fresh[name]
+                changed[name] = fresh[name]
+        if changed and emit:
+            self.emit_changed(changed)
+
+    def emit_changed(self, changed):
+        variant = {
+            name: GLib.Variant(TYPES[name], value)
+            for name, value in changed.items()
+        }
+        self.connection.emit_signal(
+            None,
+            PATH,
+            "org.freedesktop.DBus.Properties",
+            "PropertiesChanged",
+            GLib.Variant("(sa{sv}as)", (IFACE, variant, [])),
+        )
+
+    def on_iio_changed(self, _proxy, changed, _invalidated):
+        names = set()
+        keys = changed.keys()
+        if "HasAccelerometer" in keys:
+            names.add("HasOrientation")
+        if "AccelerometerOrientation" in keys and "orientation" in self.claimed:
+            names.add("Orientation")
+        if "HasAmbientLight" in keys:
+            names.add("HasLight")
+        if "LightLevel" in keys and "light" in self.claimed:
+            names.add("Light")
+        if "HasProximity" in keys:
+            names.add("HasProximity")
+        if "ProximityNear" in keys and "proximity" in self.claimed:
+            names.add("Near")
+        if names:
+            self.refresh(names)
+
+    # --- org.steinerd.Sensors1 --------------------------------------------
+
+    def on_method_call(self, _conn, _sender, _path, _iface, method, params,
+                       invocation):
+        if method not in ("Claim", "Release"):
+            invocation.return_dbus_error(
+                "org.freedesktop.DBus.Error.UnknownMethod", method)
+            return
+
+        sensor = params.unpack()[0]
+        if sensor not in SENSORS:
+            invocation.return_dbus_error(
+                "org.freedesktop.DBus.Error.InvalidArgs",
+                f"unknown sensor: {sensor}")
+            return
+
+        claim, release = SENSORS[sensor]
+        wanted = method == "Claim"
+        try:
+            if wanted and sensor not in self.claimed:
+                self.iio.call_sync(
+                    claim, None, Gio.DBusCallFlags.NONE, 2000, None)
+                self.claimed.add(sensor)
+                log(f"claimed {sensor}")
+            elif not wanted and sensor in self.claimed:
+                self.iio.call_sync(
+                    release, None, Gio.DBusCallFlags.NONE, 2000, None)
+                self.claimed.discard(sensor)
+                log(f"released {sensor}")
+        except GLib.Error as error:
+            invocation.return_dbus_error(
+                "org.steinerd.Sensors1.Error",
+                f"{'claim' if wanted else 'release'} {sensor}: {error.message}")
+            return
+
+        # Publish the fresh reading before the caller reads the properties.
+        names = {
+            "orientation": {"HasOrientation", "Orientation"},
+            "light": {"HasLight", "Light"},
+            "proximity": {"HasProximity", "Near"},
+        }[sensor]
+        self.refresh(names)
+        invocation.return_value(None)
+
+    def on_get_property(self, _conn, _sender, _path, _iface, name):
+        if name not in self.values:
+            return None
+        return GLib.Variant(TYPES[name], self.values[name])
+
+
+def main():
+    loop = GLib.MainLoop()
+    state = {"bridge": None}
+
+    def on_bus_acquired(connection, _name):
+        state["bridge"] = Bridge(connection)
+        log("org.steinerd bridge ready")
+
+    def on_name_lost(_connection, _name):
+        log("lost org.steinerd; exiting")
+        loop.quit()
+
+    Gio.bus_own_name(
+        Gio.BusType.SYSTEM,
+        SERVICE,
+        Gio.BusNameOwnerFlags.NONE,
+        on_bus_acquired,
+        None,
+        on_name_lost,
+    )
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, loop.quit)
+
+    loop.run()
+
+
+if __name__ == "__main__":
+    main()

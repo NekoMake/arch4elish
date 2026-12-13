@@ -1,0 +1,3 @@
+# CAMSS/libcamera need the CMA heap: allow video group, create the
+# linux,cma alias that libcamera's software IPA looks for.
+KERNEL=="default_cma_region", SUBSYSTEM=="dma_heap", GROUP="video", MODE="0660"

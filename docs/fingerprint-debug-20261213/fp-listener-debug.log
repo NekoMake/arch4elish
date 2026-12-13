@@ -1,0 +1,29 @@
+1月 11 22:30:46 kupfer systemd[1]: Starting Machine-wide Qualcomm TEE supplicant...
+1月 11 22:30:46 kupfer qsee-supplicant[609]: event=transport_start transport=qseecom state=/var/lib/qsee-supplicant
+1月 11 22:30:46 kupfer qsee-supplicant[609]: event=listener_registered transport=qseecom id=10 size=20480
+1月 11 22:30:46 kupfer qsee-supplicant[609]: event=listener_registered transport=qseecom id=28672 size=516096
+1月 11 22:30:46 kupfer systemd[1]: Started Machine-wide Qualcomm TEE supplicant.
+12月 13 12:43:00 kupfer qsee-supplicant[609]: event=shutdown
+12月 13 12:43:00 kupfer systemd[1]: Stopping Machine-wide Qualcomm TEE supplicant...
+12月 13 12:43:00 kupfer systemd[1]: qsee-supplicant.service: Deactivated successfully.
+12月 13 12:43:00 kupfer systemd[1]: Stopped Machine-wide Qualcomm TEE supplicant.
+12月 13 12:43:00 kupfer systemd[1]: Starting Machine-wide Qualcomm TEE supplicant...
+12月 13 12:43:00 kupfer qsee-supplicant-debug[2781]: event=transport_start transport=qseecom state=/var/lib/qsee-supplicant
+12月 13 12:43:00 kupfer qsee-supplicant-debug[2781]: event=listener_registered transport=qseecom id=10 size=20480
+12月 13 12:43:00 kupfer qsee-supplicant-debug[2781]: event=listener_registered transport=qseecom id=28672 size=516096
+12月 13 12:43:00 kupfer systemd[1]: Started Machine-wide Qualcomm TEE supplicant.
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=request id=10 cmd=0x202 words=7265702f,74736973,7461642f path=/persist/data/fingerprint_version
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=listener_call id=10 gen=1 cmd=514 ret=0
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=reply result=3
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=request id=10 cmd=0x208 words=00000003,6a40593b,00000000 path=
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=listener_call id=10 gen=2 cmd=520 ret=0
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=reply result=4
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=request id=10 cmd=0x209 words=00000003,6a40593b,00000000 path=
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=listener_call id=10 gen=3 cmd=521 ret=0
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=reply result=0
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=request id=10 cmd=0x202 words=7461642f,65762f61,726f646e path=/data/vendor/fpdump/gf_calibration.so
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=listener_call id=10 gen=4 cmd=514 ret=0
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=reply result=-1
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=request id=10 cmd=0x21c words=ffffffff,65762f61,726f646e path=����a/vendor/fpdump/gf_calibration.so
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=listener_call id=10 gen=5 cmd=540 ret=0
+12月 13 12:43:01 kupfer qsee-supplicant-debug[2781]: event=reply result=2

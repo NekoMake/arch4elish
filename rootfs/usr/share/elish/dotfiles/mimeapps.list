@@ -1,0 +1,7 @@
+[Default Applications]
+x-scheme-handler/terminal=kitty.desktop
+inode/directory=thunar.desktop
+
+[Added Associations]
+x-scheme-handler/terminal=kitty.desktop;org.gnome.Console.desktop;
+inode/directory=thunar.desktop;nautilus.desktop;

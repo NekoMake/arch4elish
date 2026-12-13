@@ -1,0 +1,28 @@
+_mode=host
+pkgname=qsee-supplicant
+pkgver=0.1.1
+pkgrel=2
+_arches=specific
+arch=(aarch64)
+license=(BSD-2-Clause)
+url="https://github.com/wrobelda/qsee-supplicant"
+pkgdesc="QSEE trusted-application loader and listener supplicant (goodix fingerprint stack)"
+depends=(glibc gcc-libs)
+makedepends=()
+source=("qsee-supplicant-0.1.1.tar.gz")
+sha256sums=('bf99ba0bb9c5e4cecac14b16ce1536bf9f1f32f6742a1c0daca7b6bad7894748')
+
+prepare() {
+    mv "${srcdir}/qsee-supplicant" "${srcdir}/${pkgname}-${pkgver}"
+}
+
+build() {
+    make -C "${srcdir}/${pkgname}-${pkgver}" all check
+}
+
+package() {
+    make -C "${srcdir}/${pkgname}-${pkgver}" install-systemd install-bin DESTDIR="${pkgdir}" \
+        PREFIX=/usr SBINDIR=/usr/bin UNITDIR=/usr/lib/systemd/system
+    install -Dm644 "${srcdir}/${pkgname}-${pkgver}/README.md" \
+        "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}
