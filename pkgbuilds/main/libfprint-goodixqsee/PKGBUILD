@@ -1,12 +1,12 @@
 _mode=host
 pkgname=libfprint-goodixqsee
 pkgver=1.94.100
-pkgrel=3
+pkgrel=7
 _arches=specific
 arch=(aarch64)
-license=(LGPL-2.1-or-later)
+license=(LGPL-2.1-or-later Apache-2.0 BSD-3-Clause MIT)
 url="https://github.com/wrobelda/libfprint"
-pkgdesc="Library for fingerprint readers — wrobelda goodixqsee branch (Goodix GF3626 QSEE match-on-chip, elish/enuma)"
+pkgdesc="Fingerprint library with Goodix GF3626 and experimental elish FPC QSEE backends"
 depends=(
     glib2
     glibc
@@ -24,8 +24,31 @@ makedepends=(
 )
 provides=("libfprint=${pkgver}" "libfprint-2.so=2-64")
 conflicts=(libfprint)
-source=("libfprint-goodixqsee.tar.gz")
-sha256sums=('SKIP')
+source=(
+    "libfprint-goodixqsee.tar.gz"
+    "0001-udev-platform-discovery.patch"
+    "0002-fpcqsee-qcbor.patch"
+    "0003-fpcqsee-driver.patch"
+    "fpcqsee-fprintd"
+    "fpcqsee.conf"
+    "device-policy.conf"
+)
+sha256sums=(
+    '12366be96e7b6ecd838129d1769a1dff6eb5e2668c5f4b9aa53d62d1c7f7df0a'
+    'd4abec6ceb42c4e97af0ed6fcbc33742d56511d9acc0165f6d2f87a444474788'
+    '44137662d539e8a1b95c3eaac7461dbbbab87ac50ce111c5f5daded9f38d74e1'
+    '1b2b371fd28d9977452a696c78ddf35910955445163667e0e39a0d3fee67f23b'
+    '4e6225b97f937318a09425bee3ed37989813009a80d744cb328b1b363fa7485d'
+    '46d501116e367a290c556afff0dc2252a3d8ea60bee5e635225e2a880bfb73b0'
+    '9a65318b8a5781865461e7e384ad3c88c51b9c708bf570c7f92c10f86f5cd335'
+)
+
+prepare() {
+    cd "${srcdir}/libfprint"
+    patch -Np1 -i "${srcdir}/0001-udev-platform-discovery.patch"
+    patch -Np1 -i "${srcdir}/0002-fpcqsee-qcbor.patch"
+    patch -Np1 -i "${srcdir}/0003-fpcqsee-driver.patch"
+}
 
 build() {
     arch-meson "${srcdir}/libfprint" build \
@@ -36,6 +59,22 @@ build() {
     meson compile -C build
 }
 
+check() {
+    meson test -C build --print-errorlogs \
+        fpc-qsee-discovery fpc-qsee-finalization goodix-qsee-proto \
+        fpi-device fpi-ssm fpi-assembling
+}
+
 package() {
     meson install -C build --destdir "${pkgdir}"
+    install -Dm644 "${srcdir}/libfprint/libfprint/drivers/fpcqsee/LICENSES/Apache-2.0.txt" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/Apache-2.0.txt"
+    install -Dm644 "${srcdir}/libfprint/libfprint/drivers/fpcqsee/LICENSES/QCBOR-BSD-3-Clause.txt" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/QCBOR-BSD-3-Clause.txt"
+    install -Dm755 "${srcdir}/fpcqsee-fprintd" \
+        "${pkgdir}/usr/libexec/fpcqsee-fprintd"
+    install -Dm644 "${srcdir}/fpcqsee.conf" \
+        "${pkgdir}/usr/lib/systemd/system/fprintd.service.d/fpcqsee.conf"
+    install -Dm644 "${srcdir}/device-policy.conf" \
+        "${pkgdir}/usr/lib/systemd/system/fprintd.service.d/device-policy.conf"
 }
