@@ -56,13 +56,24 @@ static int mock_ioctl(int fd, unsigned long op, ...)
         struct tee_ioctl_buf_data *b = p;
         struct tee_ioctl_invoke_arg *a = (void *)(uintptr_t)b->buf_ptr;
         invocations++;
+        assert(*(uint32_t *)memory[2] == htole32(10));
+        uint32_t command = le32toh(*(uint32_t *)(memory[2] + 4));
         if (!strcmp(scenario, "ioctl-error")) { errno = EOVERFLOW; return -1; }
         if (!strcmp(scenario, "tee-error")) { a->ret = 1; return 0; }
-        uint32_t status = htole32(!strcmp(scenario, "ta-positive") ? 1062u :
-                                 !strcmp(scenario, "ta-negative") ? UINT32_MAX : 0u);
+        uint32_t status = 0;
+        if (command == 0) {
+            status = !strcmp(scenario, "init-error") ? 1062u : 0u;
+        } else {
+            assert(command == 6);
+            status = !strcmp(scenario, "ta-positive") ? 1062u :
+                     !strcmp(scenario, "ta-negative") ? UINT32_MAX : 0u;
+        }
+        status = htole32(status);
         memcpy(memory[1] + 64, &status, 4);
-        uint16_t hwid = htole16(!strcmp(scenario, "empty-hwid") ? 0 : 0x1811);
-        memcpy(memory[2] + 8, &hwid, 2);
+        if (command == 6) {
+            uint16_t hwid = htole16(!strcmp(scenario, "empty-hwid") ? 0 : 0x1811);
+            memcpy(memory[2] + 8, &hwid, 2);
+        }
     } else if (op == TEE_IOC_CLOSE_SESSION) {
         closes++;
     } else {
@@ -77,6 +88,7 @@ static int mock_ioctl(int fd, unsigned long op, ...)
 #define mmap mock_mmap
 #define munmap mock_munmap
 #define ioctl mock_ioctl
+#include "fpc-qsee-client.c"
 #include "fpc-qsee-probe.c"
 #undef main
 
@@ -87,7 +99,10 @@ int main(int argc, char **argv)
     char *probe_argv[] = {"fpc-qsee-probe", NULL};
     int result = probe_main(1, probe_argv);
     int pre_session = !strcmp(scenario, "wrong-tee") || !strcmp(scenario, "missing-ta");
-    assert(invocations == (pre_session ? 0u : 1u));
+    unsigned expected_invocations = pre_session ? 0u :
+        (!strcmp(scenario, "init-error") || !strcmp(scenario, "tee-error") ||
+         !strcmp(scenario, "ioctl-error")) ? 1u : 2u;
+    assert(invocations == expected_invocations);
     assert(closes == (pre_session ? 0u : 1u));
     assert((result == 0) == !strcmp(scenario, "success"));
     return 0;
