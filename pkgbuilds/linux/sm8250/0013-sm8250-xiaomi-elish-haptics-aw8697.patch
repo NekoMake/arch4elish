@@ -1,22 +1,14 @@
 From: arch4elish <user@arch4elish.local>
-Subject: [PATCH] arm64: dts: qcom: sm8250-xiaomi-elish: add AW8697 haptics
+Subject: [PATCH] arm64: dts: qcom: sm8250-xiaomi-elish: keep AW8697 haptics disabled
 
-Xiaomi Pad 5 Pro (elish) has an Awinic AW8697 LRA haptic motor on
-I2C11 (QUP SE11) @ 0x5a, with reset on GPIO130 and IRQ on GPIO129.
+Xiaomi Pad 5 Pro (elish) does not populate an Awinic AW8697 on
+I2C11 @ 0x5a: the Android live DT keeps the generic Xiaomi template
+node disabled, there is no device at 0x5a, and i2cdetect sees an
+empty bus.  This device has no physical vibration motor.
 
-Parameters taken from the Xiaomi Android DT (MiCode elish-r-oss,
-arch/arm64/boot/dts/vendor/qcom/xiaomi-sm8250-common.dtsi:
-vib_f0_pre=1700, vib_f0_coeff=260, vib_f0_cali_percen=7,
-vib_cont_drv_lev=38, vib_tset=0x12, vib_r_spare=0x68, vib_bstdbg
-0x30/0xeb/0xd4, vib_bemf_config 0x1008/0x03f8 -> 4104/1016 in the
-mainline layout), same values OnePlus sm8250 devices use for the
-same chip with this driver (sm8250-oneplus-common.dtsi).
-
-Note: GPIO129/130 are also referenced by the Android pinctrl as
-speaker-amp IRQ / display +5V enable respectively. The Xiaomi DT
-keeps this node disabled on later revisions; we enable it and let
-the probe result tell us whether the motor is really wired up on
-this board (probe failure is harmless, just a dmesg error).
+Keep the node as documentation of the bogus template, but leave it
+disabled.  Enabling it also steals GPIO129's IRQ from cs35l41_trl,
+which breaks one of the eight speaker amplifiers.
 
 Signed-off-by: arch4elish <user@arch4elish.local>
 ---
@@ -27,7 +19,7 @@ diff --git a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi b/arch/arm
 index 2633bef..778e15e 100644
 --- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
-@@ -871,6 +871,29 @@ backlight: backlight@11 {
+@@ -871,6 +871,34 @@ backlight: backlight@11 {
  		kinetic,led-enable-ramp-delay-ms = <1>;
  		kinetic,enable-lcd-bias;
  	};
@@ -35,6 +27,11 @@ index 2633bef..778e15e 100644
 +	haptics@5a {
 +		compatible = "awinic,aw8697";
 +		reg = <0x5a>;
++
++		/* Bogus template node: no vibration motor is present,
++		 * and IRQ129 belongs to cs35l41_trl.
++		 */
++		status = "disabled";
 +
 +		interrupt-parent = <&tlmm>;
 +		interrupts = <129 IRQ_TYPE_EDGE_FALLING>;

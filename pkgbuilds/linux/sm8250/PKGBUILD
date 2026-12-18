@@ -3,7 +3,7 @@ _kernelname=sm8250
 pkgbase="linux-$_kernelname"
 _desc="Qualcomm SM8250 kernel"
 pkgver=7.2.0
-pkgrel=6
+pkgrel=8
 _arches=specific
 arch=(aarch64)
 license=(GPL2)
@@ -43,10 +43,11 @@ source=(
     0013-sm8250-xiaomi-elish-haptics-aw8697.patch
     0013-fp-debug.patch
     0014-elish-fpc-qsee-hw.patch
+    0016-cs35l41-ignore-pdn-done-timeout.patch
 )
 sha256sums=('SKIP'
             'SKIP'
-            '8f0d3bcea722896298c1745f1ba15570712a2e8d9c5d933edc80484e4d3b9362'
+            '3cc573e832cfeb1f9ad39a4b886075616edf7d0a2ab8ede2c9b386d4372b6343'
             '66644820faa950a5fc59181f5aefcbed6d7ed652b29aee69979a2be2a032025d'
             'ae2e95db94ef7176207c690224169594d49445e04249d2499e9d2fbc117a0b21'
             'c20dce380025de175fe9a551b247b3fb05ecf068eef63e773f82b36be9568270'
@@ -64,7 +65,8 @@ sha256sums=('SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
-            '61e6d27d388ddf9da7a20e8bcdf01fba573a3351761806bfbce331101ea0f43c')
+            '61e6d27d388ddf9da7a20e8bcdf01fba573a3351761806bfbce331101ea0f43c'
+            'bcda25adce5a2eaf08429e66122fcc9c1255ea177f54345da29e4b83438be67a')
 
 _srcname="linux-${_commit}"
 
@@ -96,10 +98,11 @@ prepare() {
     # + fingerprint stack: 0011 QSEECOM TEE driver (wrobelda goodix-fp-spi-linux,
     #   3-way merged v7.1 feature onto v7.2-identical files), 0012 Goodix GF3626
     #   power-button sensor driver + elish DT node
-    # + 0013: AW8697 haptics on i2c11 @5a (params from Xiaomi Android DT;
-    #   probe failure is harmless if GPIO129/130 conflicted)
+    # + 0013: keep the bogus AW8697 i2c11 @5a node disabled (no physical
+    #   vibration motor; IRQ129 belongs to cs35l41_trl)
     # + 0014: FPC electrical driver and separate BOE/CSOT FPC DTBs;
     #   original BOE/CSOT Goodix DTBs remain available.
+    # + 0016: cs35l41 ignore benign PDN_DONE timeout on shutdown (elish).
     for p in "$srcdir"/00[0-9][0-9]-*.patch; do
         patch -Np1 -i "$p"
     done
