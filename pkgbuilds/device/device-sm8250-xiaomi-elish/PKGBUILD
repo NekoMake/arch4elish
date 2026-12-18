@@ -3,13 +3,13 @@ _nodeps=true
 pkgbase=device-sm8250-xiaomi-elish
 pkgname=(
     device-sm8250-xiaomi-elish-common
-    device-sm8250-xiaomi-elish-boe
-    device-sm8250-xiaomi-elish-csot
+    device-sm8250-xiaomi-elish-boe-goodix
+    device-sm8250-xiaomi-elish-csot-goodix
     device-sm8250-xiaomi-elish-boe-fpc
     device-sm8250-xiaomi-elish-csot-fpc
 )
 pkgver=0.1
-pkgrel=1
+pkgrel=4
 _arches=specific
 arch=(aarch64)
 license=(MIT)
@@ -19,10 +19,14 @@ source=(
     "https://gitlab.postmarketos.org/postmarketOS/pmaports/-/raw/main/device/testing/device-xiaomi-elish/deviceinfo"
     machine-info
     xiaomi-elish.conf
+    60-goodix-qsee.rules
+    61-fpc-qsee.rules
 )
 sha256sums=('c4dd9f042dba426bab3dc81779c12e7a629267a3cd1e8ee450536fecce1f3895'
             'cfadcb7bf6ca2af12962b9118ccbac3396bb17266a44c12d580d30a51a401b27'
-            '20ad52960dd0741a7417d8b545693b44a610474f99c6a2f9bab9e242b0c250d4')
+            '20ad52960dd0741a7417d8b545693b44a610474f99c6a2f9bab9e242b0c250d4'
+            'dc9a10647b7a5d0bde1da93fb78e53f1a33cade7377240dde97ce00e36f0dbc9'
+            'bf51bb900ab67c725585c83cf8b7c440b81d4f9c56c68b4d17d01e277cf13e9f')
 
 package_device-sm8250-xiaomi-elish-common() {
     depends=(
@@ -32,17 +36,18 @@ package_device-sm8250-xiaomi-elish-common() {
     )
     install -Dm644 "$srcdir"/xiaomi-elish.conf "$pkgdir"/etc/kupfer/mkinitcpio.conf.d/xiaomi-elish.conf
     install -Dm644 "$srcdir"/machine-info "$pkgdir"/etc/machine-info
+    install -Dm644 "$srcdir"/60-goodix-qsee.rules "$pkgdir"/etc/udev/rules.d/60-goodix-qsee.rules
+    install -Dm644 "$srcdir"/61-fpc-qsee.rules "$pkgdir"/etc/udev/rules.d/61-fpc-qsee.rules
 }
 
 package_device() {
     local variant="$1"
     local sensor="${2:-goodix}"
-    local selected="device-sm8250-xiaomi-elish-${variant}"
+    local selected="device-sm8250-xiaomi-elish-${variant}-${sensor}"
     local candidate
-    [[ "$sensor" == fpc ]] && selected+="-fpc"
     # All variants own /etc/kupfer/deviceinfo; only one may be installed.
     conflicts=()
-    for candidate in boe csot boe-fpc csot-fpc; do
+    for candidate in boe-goodix csot-goodix boe-fpc csot-fpc; do
         candidate="device-sm8250-xiaomi-elish-${candidate}"
         [[ "$candidate" == "$selected" ]] || conflicts+=("$candidate")
     done
@@ -61,26 +66,30 @@ EOF
     install -Dm644 "$srcdir"/deviceinfo_ "$pkgdir"/etc/kupfer/deviceinfo
 }
 
-package_device-sm8250-xiaomi-elish-boe() {
+package_device-sm8250-xiaomi-elish-boe-goodix() {
     depends=(device-sm8250-xiaomi-elish-common)
-    pkgdesc="Xiaomi Mi Pad 5 Pro: BOE panel edition"
+    pkgdesc="Xiaomi Mi Pad 5 Pro: BOE panel, Goodix fingerprint"
+    provides=(device-sm8250-xiaomi-elish-boe)
+    replaces=(device-sm8250-xiaomi-elish-boe)
     package_device boe
 }
 
-package_device-sm8250-xiaomi-elish-csot() {
+package_device-sm8250-xiaomi-elish-csot-goodix() {
     depends=(device-sm8250-xiaomi-elish-common)
-    pkgdesc="Xiaomi Mi Pad 5 Pro: CSOT panel edition"
+    pkgdesc="Xiaomi Mi Pad 5 Pro: CSOT panel, Goodix fingerprint"
+    provides=(device-sm8250-xiaomi-elish-csot)
+    replaces=(device-sm8250-xiaomi-elish-csot)
     package_device csot
 }
 
 package_device-sm8250-xiaomi-elish-boe-fpc() {
-    depends=(device-sm8250-xiaomi-elish-common 'linux-sm8250>=7.2.0-6')
+    depends=(device-sm8250-xiaomi-elish-common 'linux-sm8250>=7.2.0-7')
     pkgdesc="Xiaomi Mi Pad 5 Pro: BOE panel, FPC fingerprint"
     package_device boe fpc
 }
 
 package_device-sm8250-xiaomi-elish-csot-fpc() {
-    depends=(device-sm8250-xiaomi-elish-common 'linux-sm8250>=7.2.0-6')
+    depends=(device-sm8250-xiaomi-elish-common 'linux-sm8250>=7.2.0-7')
     pkgdesc="Xiaomi Mi Pad 5 Pro: CSOT panel, FPC fingerprint"
     package_device csot fpc
 }
