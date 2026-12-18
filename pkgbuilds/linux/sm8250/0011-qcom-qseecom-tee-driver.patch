@@ -930,7 +930,6 @@ index 2caadbbcf..b071ef3aa 100644
  config QCOM_OCMEM
  	tristate "Qualcomm On Chip Memory (OCMEM) driver"
 diff --git a/drivers/soc/qcom/mdt_loader.c b/drivers/soc/qcom/mdt_loader.c
-index c004d444d..823915563 100644
 --- a/drivers/soc/qcom/mdt_loader.c
 +++ b/drivers/soc/qcom/mdt_loader.c
 @@ -5,6 +5,7 @@
@@ -941,10 +940,120 @@ index c004d444d..823915563 100644
   */
  
  #include <linux/cleanup.h>
-@@ -51,6 +52,20 @@ static bool mdt_header_valid(const struct firmware *fw)
+@@ -51,6 +52,130 @@
  	return true;
  }
  
++static bool mdt_header_valid64(const struct firmware *fw)
++{
++	const struct elf64_hdr *ehdr;
++	size_t phend;
++	size_t shend;
++
++	if (fw->size < sizeof(*ehdr))
++		return false;
++
++	ehdr = (struct elf64_hdr *)fw->data;
++
++	if (memcmp(ehdr->e_ident, ELFMAG, SELFMAG))
++		return false;
++
++	if (ehdr->e_ident[EI_CLASS] != ELFCLASS64)
++		return false;
++
++	if (ehdr->e_phentsize != sizeof(struct elf64_phdr))
++		return false;
++
++	phend = size_add(size_mul(ehdr->e_phentsize, ehdr->e_phnum), ehdr->e_phoff);
++	if (phend > fw->size)
++		return false;
++
++	if (ehdr->e_shentsize || ehdr->e_shnum) {
++		if (ehdr->e_shentsize != sizeof(struct elf64_shdr))
++			return false;
++
++		shend = size_add(size_mul(ehdr->e_shentsize, ehdr->e_shnum), ehdr->e_shoff);
++		if (shend > fw->size)
++			return false;
++	}
++
++	return true;
++}
++
++struct mdt_phdr_info {
++	u32 p_type;
++	u32 p_flags;
++	u64 p_offset;
++	u64 p_paddr;
++	u64 p_filesz;
++	u64 p_memsz;
++};
++
++struct mdt_image_info {
++	bool is_elf64;
++	unsigned int phnum;
++	union {
++		const struct elf32_phdr *phdrs32;
++		const struct elf64_phdr *phdrs64;
++	};
++};
++
++static int mdt_image_init(const struct firmware *fw, struct mdt_image_info *info)
++{
++	const struct elf32_hdr *ehdr32;
++	const struct elf64_hdr *ehdr64;
++
++	if (fw->size < EI_NIDENT || memcmp(fw->data, ELFMAG, SELFMAG))
++		return -EINVAL;
++
++	switch (fw->data[EI_CLASS]) {
++	case ELFCLASS32:
++		if (!mdt_header_valid(fw))
++			return -EINVAL;
++		ehdr32 = (const struct elf32_hdr *)fw->data;
++		info->is_elf64 = false;
++		info->phnum = ehdr32->e_phnum;
++		info->phdrs32 = (const struct elf32_phdr *)(fw->data + ehdr32->e_phoff);
++		break;
++	case ELFCLASS64:
++		if (!mdt_header_valid64(fw))
++			return -EINVAL;
++		ehdr64 = (const struct elf64_hdr *)fw->data;
++		info->is_elf64 = true;
++		info->phnum = ehdr64->e_phnum;
++		info->phdrs64 = (const struct elf64_phdr *)(fw->data + ehdr64->e_phoff);
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	return 0;
++}
++
++static void mdt_image_get_phdr(const struct mdt_image_info *info,
++			       unsigned int index, struct mdt_phdr_info *phdr)
++{
++	if (info->is_elf64) {
++		const struct elf64_phdr *p = &info->phdrs64[index];
++
++		phdr->p_type = p->p_type;
++		phdr->p_flags = p->p_flags;
++		phdr->p_offset = p->p_offset;
++		phdr->p_paddr = p->p_paddr;
++		phdr->p_filesz = p->p_filesz;
++		phdr->p_memsz = p->p_memsz;
++	} else {
++		const struct elf32_phdr *p = &info->phdrs32[index];
++
++		phdr->p_type = p->p_type;
++		phdr->p_flags = p->p_flags;
++		phdr->p_offset = p->p_offset;
++		phdr->p_paddr = p->p_paddr;
++		phdr->p_filesz = p->p_filesz;
++		phdr->p_memsz = p->p_memsz;
++	}
++}
++
 +/*
 + * Does this segment contribute bytes to the image file?
 + *
@@ -954,7 +1063,7 @@ index c004d444d..823915563 100644
 + * part of the file, as is anything else carrying payload. Consumers that
 + * reassemble the image rather than load it want this one.
 + */
-+static bool mdt_phdr_has_payload(const struct elf32_phdr *phdr)
++static bool mdt_phdr_info_has_payload(const struct mdt_phdr_info *phdr)
 +{
 +	return phdr->p_filesz;
 +}
@@ -962,32 +1071,63 @@ index c004d444d..823915563 100644
  static bool mdt_phdr_loadable(const struct elf32_phdr *phdr)
  {
  	if (phdr->p_type != PT_LOAD)
-@@ -138,6 +153,146 @@ ssize_t qcom_mdt_get_size(const struct firmware *fw)
+@@ -65,11 +190,10 @@
+ 	return true;
+ }
+ 
+-static ssize_t mdt_load_split_segment(void *ptr, const struct elf32_phdr *phdrs,
++static ssize_t mdt_load_split_segment(void *ptr, size_t filesz,
+ 				      unsigned int segment, const char *fw_name,
+ 				      struct device *dev)
+ {
+-	const struct elf32_phdr *phdr = &phdrs[segment];
+ 	const struct firmware *seg_fw;
+ 	ssize_t ret;
+ 
+@@ -81,14 +205,13 @@
+ 		return -ENOMEM;
+ 
+ 	sprintf(seg_name + strlen(fw_name) - 3, "b%02d", segment);
+-	ret = request_firmware_into_buf(&seg_fw, seg_name, dev,
+-					ptr, phdr->p_filesz);
++	ret = request_firmware_into_buf(&seg_fw, seg_name, dev, ptr, filesz);
+ 	if (ret) {
+ 		dev_err(dev, "error %zd loading %s\n", ret, seg_name);
+ 		return ret;
+ 	}
+ 
+-	if (seg_fw->size != phdr->p_filesz) {
++	if (seg_fw->size != filesz) {
+ 		dev_err(dev,
+ 			"failed to load segment %d from truncated file %s\n",
+ 			segment, seg_name);
+@@ -138,6 +261,153 @@
  }
  EXPORT_SYMBOL_GPL(qcom_mdt_get_size);
  
 +static bool qcom_mdt_bins_are_split(const struct firmware *fw)
 +{
-+	const struct elf32_phdr *phdrs;
-+	const struct elf32_hdr *ehdr;
-+	uint64_t seg_start, seg_end;
-+	int i;
++	struct mdt_image_info img;
++	struct mdt_phdr_info phdr;
++	unsigned int i;
 +
-+	ehdr = (struct elf32_hdr *)fw->data;
-+	phdrs = (struct elf32_phdr *)(fw->data + ehdr->e_phoff);
++	if (mdt_image_init(fw, &img))
++		return false;
 +
-+	for (i = 0; i < ehdr->e_phnum; i++) {
++	for (i = 0; i < img.phnum; i++) {
++		mdt_image_get_phdr(&img, i, &phdr);
++
 +		/*
 +		 * The size of the MDT file is not padded to include any
 +		 * zero-sized segments at the end. Ignore these, as they should
 +		 * not affect the decision about image being split or not.
 +		 */
-+		if (!phdrs[i].p_filesz)
++		if (!phdr.p_filesz)
 +			continue;
 +
-+		seg_start = phdrs[i].p_offset;
-+		seg_end = phdrs[i].p_offset + phdrs[i].p_filesz;
-+		if (seg_start > fw->size || seg_end > fw->size)
++		if (phdr.p_offset > fw->size)
++			return true;
++		if (phdr.p_filesz > fw->size - phdr.p_offset)
 +			return true;
 +	}
 +
@@ -1011,31 +1151,32 @@ index c004d444d..823915563 100644
 + */
 +ssize_t qcom_mdt_get_image_size(const struct firmware *fw)
 +{
-+	const struct elf32_phdr *phdrs;
-+	const struct elf32_hdr *ehdr;
++	struct mdt_image_info img;
++	struct mdt_phdr_info phdr;
 +	size_t size;
-+	int i;
++	unsigned int i;
++	int ret;
 +
-+	if (!mdt_header_valid(fw))
-+		return -EINVAL;
++	ret = mdt_image_init(fw, &img);
++	if (ret)
++		return ret;
 +
 +	/* A single-file image already is the blob. */
 +	if (!qcom_mdt_bins_are_split(fw))
 +		return fw->size;
 +
-+	ehdr = (struct elf32_hdr *)fw->data;
-+	phdrs = (struct elf32_phdr *)(fw->data + ehdr->e_phoff);
-+
 +	size = fw->size;
 +
-+	for (i = 0; i < ehdr->e_phnum; i++) {
-+		if (!mdt_phdr_has_payload(&phdrs[i]))
++	for (i = 0; i < img.phnum; i++) {
++		mdt_image_get_phdr(&img, i, &phdr);
++
++		if (!mdt_phdr_info_has_payload(&phdr))
 +			continue;
 +
-+		if (size + phdrs[i].p_filesz < size)
++		if (phdr.p_filesz > SIZE_MAX - size)
 +			return -EINVAL;
 +
-+		size += phdrs[i].p_filesz;
++		size += phdr.p_filesz;
 +	}
 +
 +	return size;
@@ -1069,11 +1210,15 @@ index c004d444d..823915563 100644
 +ssize_t qcom_mdt_read_image(struct device *dev, const struct firmware *fw,
 +			    const char *fw_name, void *mem, size_t mem_size)
 +{
-+	const struct elf32_phdr *phdrs;
-+	const struct elf32_hdr *ehdr;
++	struct mdt_image_info img;
++	struct mdt_phdr_info phdr;
 +	size_t off;
 +	ssize_t ret;
-+	int i;
++	unsigned int i;
++
++	ret = mdt_image_init(fw, &img);
++	if (ret)
++		return ret;
 +
 +	ret = qcom_mdt_get_image_size(fw);
 +	if (ret < 0)
@@ -1087,19 +1232,20 @@ index c004d444d..823915563 100644
 +	if (!qcom_mdt_bins_are_split(fw))
 +		return fw->size;
 +
-+	ehdr = (struct elf32_hdr *)fw->data;
-+	phdrs = (struct elf32_phdr *)(fw->data + ehdr->e_phoff);
 +	off = fw->size;
 +
-+	for (i = 0; i < ehdr->e_phnum; i++) {
-+		if (!mdt_phdr_has_payload(&phdrs[i]))
++	for (i = 0; i < img.phnum; i++) {
++		mdt_image_get_phdr(&img, i, &phdr);
++
++		if (!mdt_phdr_info_has_payload(&phdr))
 +			continue;
 +
-+		ret = mdt_load_split_segment(mem + off, phdrs, i, fw_name, dev);
++		ret = mdt_load_split_segment(mem + off, phdr.p_filesz, i,
++					     fw_name, dev);
 +		if (ret)
 +			return ret;
 +
-+		off += phdrs[i].p_filesz;
++		off += phdr.p_filesz;
 +	}
 +
 +	return off;
@@ -1109,7 +1255,18 @@ index c004d444d..823915563 100644
  /**
   * qcom_mdt_read_metadata() - read header and metadata from mdt or mbn
   * @fw:		firmware of mdt header or mbn
-@@ -292,34 +447,6 @@ static int __qcom_mdt_pas_init(struct device *dev, const struct firmware *fw,
+@@ -214,7 +484,9 @@
+ 		memcpy(data + ehdr_size, fw->data + hash_offset, hash_size);
+ 	} else {
+ 		/* Hash is in its own segment, beyond the loaded file */
+-		ret = mdt_load_split_segment(data + ehdr_size, phdrs, hash_segment, fw_name, dev);
++		ret = mdt_load_split_segment(data + ehdr_size,
++					     phdrs[hash_segment].p_filesz,
++					     hash_segment, fw_name, dev);
+ 		if (ret) {
+ 			kfree(data);
+ 			return ERR_PTR(ret);
+@@ -292,34 +564,6 @@
  	return ret;
  }
  
@@ -1144,6 +1301,16 @@ index c004d444d..823915563 100644
  /**
   * qcom_mdt_load_no_init() - load the firmware which header is loaded as fw
   * @dev:	device handle to associate resources with
+@@ -421,7 +665,8 @@
+ 			memcpy(ptr, fw->data + phdr->p_offset, phdr->p_filesz);
+ 		} else if (phdr->p_filesz) {
+ 			/* Firmware not large enough, load split-out segments */
+-			ret = mdt_load_split_segment(ptr, phdrs, i, fw_name, dev);
++			ret = mdt_load_split_segment(ptr, phdr->p_filesz, i,
++						     fw_name, dev);
+ 			if (ret)
+ 				break;
+ 		}
 diff --git a/drivers/tee/Kconfig b/drivers/tee/Kconfig
 index 98c3ad083..6058c6d8c 100644
 --- a/drivers/tee/Kconfig
@@ -1209,10 +1376,9 @@ index 000000000..2a9233dd3
 +qseecomtee-objs += core.o
 diff --git a/drivers/tee/qseecom/core.c b/drivers/tee/qseecom/core.c
 new file mode 100644
-index 000000000..da6ac5fd6
 --- /dev/null
 +++ b/drivers/tee/qseecom/core.c
-@@ -0,0 +1,1934 @@
+@@ -0,0 +1,1935 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * TEE driver for QSEE applications reached over the legacy QSEECOM interface.
@@ -2800,6 +2966,7 @@ index 000000000..da6ac5fd6
 +	return 0;
 +
 +out_release:
++	dev_warn(qtee->dev, "failed to prepare '%s': %d\n", app_name, ret);
 +	release_firmware(fw);
 +	return ret;
 +
