@@ -88,9 +88,6 @@
 
 ### 内核硬件驱动扩展（Magma-71453 移植，2026-12-12 新增）
 
-> 指纹移植（下条 5 步）建议与 0001-0008 补丁的下一轮编译同轮做：一次 qemu 1-2h 编译同时覆盖，
-> 步骤 1 的 0009/0010 补丁生成 + config 四项 + DT 摘取都是主机侧准备工作，可先行做完再触发编译。
-
 - [x] 8 个硬件补丁已下载 + 干应用性验证（全部 clean/offset-apply 通过）+ 接入 PKGBUILD（source/prepare 已改，pkgbuilds/linux/sm8250/）:
   1. 0001 TDM 左右声道/可调 slot（音频输出修正 B-034/B-159）
   2. 0002 WCD938x 模拟 capture + MultiMedia2（麦克风/通话录音 B-131）
@@ -105,159 +102,15 @@
 - [x] **相机用户态链路**（2026-12-12 验证）: cmdline `cma=256M` 已固化（deviceinfo PKGBUILD + 设备端已生效）+ `/dev/dma_heap/linux,cma` 别名（tmpfiles）+ video 组权限（udev rules 60-dma_heap.rules）+ UCM elish 音频配置。libcamera cam 双摄 RAW 抓帧成功（ov13b10 4208x3120 / ov8856 3280x2464，数据真实）
 - [ ] **无 3A → 噪点大**: libcamera simple IPA 对 ov13b10/ov8856 无 sensor helper（IPASoft: Failed to create camera sensor helper），无自动曝光/增益，室内噪点大。方向: yavta 绕过 libcamera 手动长曝光，或给 libcamera 提 ov13b10/ov8856 sensor properties
 - [ ] **Snapshot portal 授权不可用**: portal 权限库写入后 x-d-p-gnome 仍拒 Camera.AccessCamera/OpenPipeWireRemote（Permission denied），portal 日志无原因。疑似非 flatpak 直启 app-id 判定问题。已卸 snapshot/cameractrls/pipewire-libcamera、清权限记录（可再试 flatpak 打包版或读 x-d-p-gnome 源码）
-- [x] **传感器正确姿势（重要）**（2026-12-12 全部完成并验证）: hexagonfs + hexagonrpcd + libssc + 补丁版 iio-sensor-proxy 全链路打通，自动旋转实测 OK。架构/编译要点/部署清单见 README.md「传感器 + 自动旋转」章节。遗留: 马达 AW8695（驱动已编入内核但 DT 缺节点，需从小米 Android DT 反查 I2C 地址/reset GPIO/awinic 校准参数）；Magma 的 elish-autorotate/elish-accel-status 未搬（Denial 有原生旋转，暂不需要）
+- [x] **传感器正确姿势（重要）**（2026-12-12 全部完成并验证）: hexagonfs + hexagonrpcd + libssc + 补丁版 iio-sensor-proxy 全链路打通，自动旋转实测 OK。架构/编译要点/部署清单见 README.md「传感器 + 自动旋转」章节。振动马达已结案：本机没有物理振动马达；AW8697 不贴装，PM8150B haptics 控制器和 FF 接口存在不代表有马达，无需继续适配。Magma 的 elish-autorotate/elish-accel-status 未搬（Denial 有原生旋转，暂不需要）
 - [x] **iio-sensor-proxy 死循环上游修复跟踪**: 已被传感器栈解决——现在 proxy 有真实 SSC 传感器可读，不再空转。**注意: 之前 mask 过 proxy，重刷 rootfs 时确认 /etc/systemd/system 下无 mask 残留**（当前设备已 active）
 - [ ] **Denial 原生 iio-sensor-proxy 支持后删除 denial-iio-bridge**（denialwm/denial#391 backlog）: 上游合并 fallback 后，删 /usr/libexec/denial-iio-bridge + /usr/lib/systemd/system/denial-iio-bridge.service + /usr/share/dbus-1/system.d/org.steinerd.conf，disable 并清理 multi-user.target.wants 链接，rootfs 真相源同步删除（rootfs/usr/libexec/、rootfs/usr/share/dbus-1/system.d/、rootfs/usr/lib/systemd/system/、rootfs/etc/systemd/system/multi-user.target.wants/）
-- [x] **指纹硬件与参考方案调研**: elish 家族 DT 同时列出 Goodix/FPC，不能据此断言实机供应商；本机 A 槽 Android 已确认 FPC/Truly。Goodix GF3626 变体保留 wrobelda 的 QSEECOM TEE + goodix_fp + qsee-supplicant + libfprint-goodixqsee 方案（参考 enuma 上游实测）；FPC 增加独立的电源/IRQ与 TA 协议适配。共享 reset GPIO125/IRQ GPIO23，但电源和命令集不同。详见 docs/research-fingerprint.md。
-- [ ] **指纹双板/双硬件变体适配（Goodix + FPC，最终均支持 fprintd/GDM）**:
-  > **2026-12-13 用户明确要求：原 Goodix 路线完整保留，新增 FPC，不能把公共配置整体替换为 FPC。**
-  > 保留 0011 通用 QSEECOM TEE、0012 Goodix 驱动、libfprint-goodixqsee 包、gfenu 备份及已有规则；
-  > 后续修改需通过板级 DT/overlay 或明确硬件变体选择区分两者，禁止同时占用 GPIO23/125。
-  > libfprint 的目标是同一构建支持两种驱动；FPC 新增不得覆盖或删除 Goodix 支持。
-  > **本台测试机实际为 FPC，先在本机验证 FPC；Goodix 变体仍需真实 Goodix 板验证，不能用本机的 1062 判其方案失败。**
-  > A 槽 Android 已正常启动（slot=_a，boot_completed=1）；运行时属性
-  > `persist.vendor.sys.fp.vendor=fpc`、`persist.vendor.sys.fp.module=Truly`。
-  > `ro.hardware.fp.vendor=fpc,goodix` 是支持列表，不能将其中 Goodix 当作实机供应商。
-  > 原厂 dumpsys 显示电源键指纹 HAL 正常、当前启动无 HAL death；用户确认曾正常录入/解锁。
-  > 证据：`docs/fingerprint-debug-20261213/android-supplier.txt`。
-  > **FPC 最新实测**：Android 加载 `fpc1540` 模块，平台驱动名 fpc1020；实际 TA=`fpcenu`，
-  > ELF64，原厂日志确认加载为 app 13。运行时 DT 确认电源为 RPMh `ldoc4`/L4C、1.8V，
-  > 不是 Goodix 的 L10A/3.008V；reset=GPIO125、IRQ=GPIO23。
-  > 已使用原厂 HAL 独立 QSEE 通道执行只读查询：module=10、command=6（sensor OTP info），
-  > status=0，hardware_id=0x1811（device=0x1800、factory=0x10、revision=1）；未读取录入模板。
-  > 结果：`docs/fingerprint-debug-20261213/android-fpc-hwid.json`；可复现脚本：
-  > `tools/fingerprint/query-fpc-hwid.py`（Frida 17.31.1，ADB forward tcp:27043→27042）。
-  > fpcenu.mdt+b00..b07 已备份 `/home/yishan/elish-fp-work/ta-backup-fpc-elish/`，含 SHA256SUMS，勿入发布仓。
-  > 上游 FPC1540 QSEE 内核补丁已取到 `/tmp/elish-fp-debug/fpc-upstream.txt`；
-  > MT6895-Mainline/libfprint 已克隆 `/tmp/elish-fpc-libfprint`，但其 helper 面向 MediaTek/Microtrust，
-  > 只能参考 libfprint 接口与上层流程，不能当作已兼容本机 QSEE 的成品。
-  > FPC 外层传输已核对：64B request/reply，request[0]=bulk 长度、request[1]=32位 bulk 物理地址；
-  > 可评估复用现有 TEE 的地址修补参数（offset=4、width=4），必须验证低于 4GiB 与返回状态。
-  > 当前设备保持在 A 槽 Android，未再切回 B、未刷写分区。
-  > 临时 Frida server 在设备 `/data/local/tmp/elish-frida-server`，仅监听本机 127.0.0.1:27042；
-  > 它用于原厂 HAL 取证，完成 Android 取证后停止并撤销 ADB forward；不要修改已有录入数据。
+- [x] **FPC 指纹**：本机已可正常录入和识别，Denial 桌面实测可用；Goodix 支持保留。
+- [ ] **Goodix 变体验收**：需在对应实机测试；两种硬件继续通过设备包/DT 互斥，不能同时绑定 GPIO23/125。
+- [ ] **指纹后续验收**：GDM 登录和灭屏唤醒未测。
+- [x] **PM8150B haptics 软件链路（已结案，本机无马达）**：i2c11@0x5a 无 AW8697 ACK，AW8697 节点 disabled 以解除 IRQ129 冲突；0015 新增 PM8150B SPMI `qcom,haptics@c000` 驱动与 DT（boost 为 PM8150B GPIO5 的 `vdd_hap_boost`）。7.2.0-7 实机 FF 测试通过，但用户确认本机没有物理振动马达；PMIC 控制器报 BUSY 只证明软件/寄存器链路工作，不证明存在马达，不再继续振动适配。
+- [x] **扬声器 cs35l41_trl(3-0043) IRQ129 回归（已解决）**：0013 的 AW8697 节点 disabled 后不再占用 IRQ129，7.2.0-7 上 8 颗功放全部 probe/播放成功，0010 PLL 配置仍生效。
 
-  > **2026-12-13 本轮结束交接**：按用户要求更新代办后停止，不继续构建、刷写、切槽或重启。
-  > 原 Goodix 路线完整保留，FPC 为新增变体；当前完成的是代码接入和离线验证，不能视为指纹登录已完成。
-  > 下次从「完整内核出包与 FPC 驱动实测」继续；正式构建前重查共享仓/缓存状态，勿直接复用 `/tmp` 验证产物刷机。
-  > 后续顺序：完整内核及 FPC 设备包出包 → 按实际屏幕选 FPC DTB → 安装 fpcenu 固件 → 安排切回 Arch →
-  > 检查供电/IRQ/TA → 只读 HWID 查询 → 用户态完整流程 → 两板分别验收。
-
-  - [x] **双变体板级配置与离线验证**：0014 新增 BOE/CSOT 的 `-fpc.dtb`，仅 FPC DTB 禁用原 Goodix 节点并增加 L4C 1.8V；原 Goodix DTB 不变。内核 PKGBUILD=7.2.0-6 打包四个 DTB，设备包新增 boe-fpc/csot-fpc，四种设备包互斥；DTB 编译、GPIO/供电 phandle/节点选择与设备包生成检查通过。
-  - [x] **FPC 电源与事件驱动代码**：0014 的 CONFIG_FPC_QSEE_HW=y；按原厂电气时序上电/复位，仅提供 firmware_name 与可 poll(POLLPRI) 的 irq_count sysfs，不接管 SPI/TA。使用独立复制的 7.2.0 头文件 W=1 编译模块通过；rootfs 61-fpc-qsee.rules 在成功 bind 后启动 fpcenu loader。模块未加载设备，实际供电/IRQ 尚未验证。
-  - [ ] **完整内核出包与 FPC 驱动实测**：马达构建已由用户取消；保留已有马达补丁，指纹补丁独立接入。完整内核尚未构建/安装，当前仅单独模块与 DTB 验证；7.2.0-6 内核配置/0014 和双变体设备包已同步 kupfer 缓存，验证记录见 docs/fingerprint-debug-20261213/fpc-kernel-validation.md。进入 Arch 测试前选对 FPC 设备包/DTB，不能沿用 Goodix DTB。
-  - [x] **FPC 最小 Arch 查询工具代码与离线验证**：新增 `tools/fingerprint/fpc-qsee-probe.c`，复用 0011 通用 TEE 的 4 参数地址修补；只发送 module 10/command 6，非零 TA/TEE 状态立即退出。主机和 AArch64 静态编译通过，8 个模拟成功/失败场景通过；构建说明见同目录 README.md。
-  - [ ] **FPC 最小 Arch 查询实机验证**：在新 FPC 内核/DT 下确认 L4C 1.8V、复位完成并加载 fpcenu，再运行探针重现 status=0、HWID=0x1811；目前只有 Android 真机成功，Arch 未验证。当前设备仍在 Android A 槽，未刷写/切槽/重启。
-  - [ ] **FPC 用户态完整流程**：确认 init、录入、模板持久化、验证/取消协议，再新增 libfprint 驱动；同一 libfprint 构建保留 goodixqsee。
-  - [ ] **分别验收两板**：FPC 本机与 Goodix 实机各自执行 fprintd-enroll/verify、GDM 登录和亮屏解锁；灭屏 IRQ wake 仍单列，不在本轮。
-  - [ ] **整理临时调试内容**：0013-fp-debug.patch 定位后归档/合回通用诊断，保留 Goodix 正式支持；勿将删除调试补丁等同删除 Goodix 驱动。
-  - [ ] **Android 临时取证环境清理**：后续接手时检查并停止本轮专用 `/data/local/tmp/elish-frida-server`，撤销 tcp:27043→27042 的 ADB forward；当前未重新检查其运行状态，不要误停其他调试进程。
-
-### 2026-12-13 午后实测（内核 7.2.0-6 + csot-fpc 设备包 + fpcenu TA，B 槽重启）
-
-- [x] 7.2.0-6 内核 + 双变体设备包出包装机（csot-fpc 互斥换装 OK），fpcenu.mdt+b00..b07 入 /usr/lib/firmware（md5 与 ta-backup-fpc-elish 一致）
-- [x] QSEECOM 底座 OK：qseecom 0x1402000、/dev/tee0 在位、supplicant 两 listener 注册成功（SB phys 0xf020xxxx，全部 <4GiB）
-- [x] FPC 电控 OK：fpc_qsee_hw bind 成功、firmware_name=fpcenu；61-fpc-qsee.rules 手动补装后 udev 正确拉起 loader（udevadm trigger --action=bind 验证过）
-- [ ] **FPC TA 加载 EINVAL（当前卡点）**：qsee-app-loader stage=acquire errno=22——attach 返回 ENOENT 后 load 阶段 TEE_IOC_OPEN_SESSION(privileged) 被拒，dmesg 无 qseecom 报错（疑在 tee 框架校验层，未到 SCM）。TZ 0x1402000 < TZ.BF.4.0 走 32bit 地址路径已生效。下一步：对照 0011 补丁 qseecom core.c 的 open_session 校验逻辑与 wrobelda enuma 实测差异；fpc-qsee-probe 复现取更细 errno 位置
-- [ ] **马达 ENXIO**：aw8695-haptics 11-005a `Failed to read ID register: -6`，i2cdetect -y 11 全空 → 本机 i2c11@0x5a 无马达 ACK（0013 的 GPIO129/130 值来自小米 common.dtsi 通用模板，与本机实际接线不符）。0013 保留；真地址/IRQ 需 Android 侧 dumpsys 或其他 elish 板取证
-- [ ] **扬声器 cs35l41_trl(3-0043) 被 0013 炸死（回归！）**：`request_irq(129) -EINVAL` → probe -22 → 六功放只起五颗。根因 = 0013 haptics 节点 IRQ129 与 cs35l41_trl 的 IRQ129（LEVEL_LOW）冲突，haptics 先 probe 占线。修复：0013 改 `status = "disabled"`（或换真 IRQ）+ 内核重编一轮；播放测试复验（含 0010 PLL 配置仍生效）
-- [ ] **61-fpc-qsee.rules 固化**：rootfs/ 真相源有、csot-fpc 设备包没带、设备上原本缺失 → 已手动补装。固化进设备包 PKGBUILD（或 image build 后 rootfs 注入），下轮设备包 pkgrel bump 时带上
-
-  > 以下为历史实施与排错记录，以上面的双变体目标和最新实测为准。
-  > **2026-12-12 深夜进度（接手从这里继续）**:
-  > - ✅ 步骤 1/2 **完成**: 0011-qcom-qseecom-tee-driver.patch（3307 行，wrobelda 分支 vs 主线 v7.1 的完整 diff，
-  >   我们的 pmOS 7.2 树在 qcom_scm/mdt_loader/tee.h 上与主线 v7.2 **逐字节一致**→补丁干应用零失败）+
-  >   0012-goodix-fp-spi-driver.patch（984 行，含 DT 三段；hunk3 pinctrl 上下文按我们树手工调整过）。
-  >   两驱动+qcom_scm 干编译通过，elish-csot.dtb 编译通过且 fingerprint 节点在位。
-  > - ✅ config 四项已改入 kupfer 树 pmos-sm8250-fork.config（SHMBRIDGE/QSEECOM/TEE_QSEECOM/GOODIX_FP_SPI 全 =y），
-  >   并复盘回本仓 pkgbuilds/linux/sm8250/pmos-sm8250-fork.config（本仓原 sm8250.config 是过时 6.6 旧副本，勿用）。
-  > - ✅ PKGBUILD pkgrel=4 + source 18 项对齐，已同步 kupfer 树；旧 src/pkg 已清。
-  > - ✅ 用户态 PKGBUILD 已写好（本仓 main/ 下）: qsee-supplicant（_commit=36e0668）+ libfprint-goodixqsee
-  >   （goodix-qsee 分支 1.94.100，provides/conflicts 覆盖 ALARM libfprint，udev_rules=disabled 用我们自己的 rules）。
-  >   **尚未编译**——需 kupferbootstrap packages build 或先在设备上试装。
-  > - ✅ rootfs 固化三件已入位: etc/udev/rules.d/60-goodix-qsee.rules（自动拉 qsee-app-loader@gfenu）+
-  >   etc/pam.d/gdm-fingerprint（独立 PAM 栈，勿合并进 gdm-password）+
-  >   etc/systemd/system/fprintd.service.d/device-policy.conf（DeviceAllow goodix_fp + char-tee）。
-  > - 🔄 **内核 7.2.0-4 编译后台进行中**（kupferbootstrap，2026-12-13 00:21 起，docker chroot 编译阶段）。
-  >   出包位置 ~/.cache/kupfer/packages 或直接推设备 pacman -U。
-  > - ⏳ 待做（设备侧）: ① 推 linux-sm8250 7.2.0-4 → pacman -U（hook 自动 aboot.img+boot_b）→ 重启；
-  >   ② dmesg 验证 goodix_fp misc 节点 + /dev/tee0 + sysfs firmware_name=gfenu；③ 编译/安装 qsee-supplicant +
-  >   libfprint-goodixqsee + fprintd（ALARM extra 有）+ gfenu 固件放 /usr/lib/firmware；
-  >   ④ `gfharness --enumerate` 探 TA 兼容性（唯一风险点，无破坏）；⑤ fprintd-enroll → GDM 登录。
-  > - ⚠️ gfenu 固件提取: A 槽 Android /vendor/firmware_mnt/image/gfenu.mdt+b00-b07（vendor 在动态 super 分区内，
-  >   最省事 = qbootctl set_active a 重启 Android adb pull，再切回 b）。fprintd 在 ALARM extra（1.94.5）已确认存在。
-  > - ⚠️ 设备 USB 昨夜断开（172.16.42.1 不通，主机 gadget 网卡消失），开机时间回 1972 记得先 date -s。
-  >
-  > **2026-12-13 白天进度（接手从这里继续）**:
-  > - ✅ 内核 7.2.0-4 已装设备并重启验证：goodix_fp misc 节点 + uinput-goodix 注册、
-  >   vreg_l10a_3p0=3.008V、/dev/tee0+/dev/teepriv0、sysfs firmware_name=gfenu 全部在位。
-  > - ✅ gfenu TA 已从 **modem_a 分区**提取（不是 vendor；`/vendor/firmware_mnt`=modem 挂载点，vfat，
-  >   `/image/gfenu.mdt+b00..b07`），已装 /usr/lib/firmware + 主机备份 ~/elish-fp-work/ta-backup-elish/。
-  > - ✅ qsee-supplicant 0.1.1-2 已编译安装（本地 tarball 源，chroot 内 git clone 会挂），
-  >   qsee-app-loader@gfenu 加载 TA 成功（dmesg: loaded 'gfenu' as app 4），listener 10/28672 注册成功。
-  > - ⚠️ 早期 `gfharness --enumerate` 的成功判断已撤回：DETECT_SENSOR(1000)/INIT(1001)
-  >   返回 1062（传感器不可用），仅说明 TA 命令可达，尚未证明真实传感器通信；
-  >   **卡在 INIT_FINISHED(1005)**：TA 期间发起 listener 10（文件系统服务），supplicant 应答后
-  >   内核 LISTENER_RESPONSE 被 TZ 拒：dmesg `failed to answer listener 10: -22` → `scm call failed with error -22`。
-  > - 🔍 排查结论：回复格式 (id,status) 与小米下游 qseecom/LKML 同源 RFC 一致；怀疑 elish TZ 要
-  >   **whitelist 变体**（cmd 5，4 参数：id,status,sglist_ptr,sglist_len）或 listener sb 物理地址 >4GB。
-  >   **已加实验补丁 0013-fp-debug.patch**（临时，验证后删/合回 0011）：打印 sb 物理地址、每次回复
-  >   id/status/ret，并提供运行时开关 `/sys/module/qcom_scm/parameters/qseecom_listener_whitelist`
-  >   一次编译测两种格式。PKGBUILD 已临时加 0013（source 19 项）。**已编译安装并重启生效。**
-  > - **2026-12-13 12:35 接手实测**：SSH 可达，uptime=236s，uname=7.2.0，
-  >   `qseecom_listener_whitelist=N`，两个 QSEE 服务均 active。本轮启动注册地址：
-  >   listener 10=`0xfe200000`/20480B，28672=`0xfe205000`/516096B，均 `above 4G: 0`；
-  >   因此本轮可排除 listener 共享缓冲本身超过 4GB 的假设。
-  >   sudo 输入错误曾触发临时锁定，用户确认密码有效；现已恢复（后续用独立脚本文件，避免 stdin 冲突）。
-  >   **whitelist 测试顺序修正**：若 TZ 已卡死，先重启，再设开关为 1，最后跑 harness；
-  >   运行时开关不跨重启保存，不能先设为 1 再重启。
-  > - **12:39–12:42 对照实测**：普通 cmd 3 曾连续成功应答 listener 10 四次
-  >   （next result=1/1/0/1），第五次才 -22；因此并非 cmd 3 完全不受支持。
-  >   重启后设 whitelist=Y，cmd 5 在第一次 listener 10 应答就 -22（INIT 阶段）。
-  >   两次 DETECT_SENSOR 均为 1062 (`GF_ERROR_SENSOR_NOT_AVAILABLE`)，不是成功；
-  >   必须重新核查传感器供电/reset，不能将此前“通信成功”当作已确认事实。
-  >   已再次重启清除 TZ 卡死；待 SSH 就绪后运行 `/tmp/elish-fp-debug/run-plain-debug.sh`
-  >   （主机脚本，需 scp 到设备 /home/user 后 sudo bash 执行）。
-  >   调试 supplicant 已上传设备 `/home/user/qsee-supplicant-debug`，主机源码在
-  >   `/tmp/elish-qsee-debug`；仅添加请求/回复日志，protocol tests 通过，notify 测试受沙箱 bind 限制失败。
-  >   脚本以 /run 下临时 unit drop-in 启用调试版，重启即恢复原程序；失败后要再重启。
-  > - **13:01 最新结论（本轮无重启）**：只测 DETECT_SENSOR，0.5/2/5 秒等待均 1062。
-  >   用户确认原厂 Android 下曾正常录入/解锁。只读检查官方 DT 与本机 vendor，
-  >   原厂 HAL `libgf_hal.so:gf_hal_open` 在 payload[512] 写 4，失败后试 3/2/1；
-  >   这些参数也均 1062。按原厂“供电→复位→加载 TA→检测”顺序再次测试，
-  >   确认 gfenu app 4 卸载、重新加载为 app 5，四组仍全 1062，未触发 SCM 错误。
-  >   保持供电时 GPIO125=high，L10A=3.008V；测试结束已复核 GPIO125=low、两个正式服务 active。
-  >   临时 /run 服务覆盖已随此前重启清除；保存日志时曾 SSH banner 超时，
-  >   用户点亮屏幕后连接恢复，uptime 连续（601s），未重启。
-  >   **SCM 原始错误已用 kprobe 确认**：cmd3 失败时 a0=-2，a1=-23，a2=a3=0。
-  >   文件请求序列：fingerprint_version open/write/close 成功；gf_calibration.so open=-1，
-  >   GET_ERRNO=2 后失败。注册其余 7 个已知 listener 作仅返回不支持的探测后，
-  >   没有收到额外 listener 请求，失败点不变；不能据此解释 a1=-23 的语义。
-  >   下一步先定位传感器不可用（实际供应商、TA 的 SPI 访问及板级差异），
-  >   不要继续在 DETECT/INIT 失败后调用 INIT_FINISHED，避免无意义的卡死和重启。
-  >   实验日志与可复现脚本见 `docs/fingerprint-debug-20261213/`。
-  > - **13:12 无重启日志探测**：临时外部模块 `elish_qsee_log` 按同机型 tz_log.c
-  >   注册 32KiB QSEE 日志环成功（phys=0xfe300000，ret/result=0）。检测后 ring wrap/offset
-  >   仍为 0；静态确认 gfenu 的主要日志函数 0xe308 为 `movs r0,0; bx lr`，
-  >   start_log_record/get_logbuf 也为空函数，因此没有内部 SPI 日志可读。
-  >   模块源码及 ko 在主机 `/tmp/elish-fp-debug/qsee-log-module/`；为防 TZ 写入已释放内存，
-  >   注册成功后不提供卸载入口，缓冲保留至正常重启。用户随后明确要求切回 A 槽 Android，
-  >   准备读取实际指纹供应商属性（DT 与 vendor 均包含 Goodix/FPC，尚未确认实机供应商）。
-  >   已执行 `qbootctl -s 0`，回读确认 A Active=1、Bootable=1，B Active=0；
-  >   随后 `systemctl reboot` 正常重启，等待 Android/ADB 上线。尚未刷写任何分区。
-  > - 🔧 libfprint-goodixqsee 包三坑已修：`-Dtests` 不存在→`-Dinstalled-tests=false/-Ddoc=false/-Dgtk-examples=false`；
-  >   makedepends 补 `glib2-devel`（glib-mkenums 在其中）；源码 transport.c 缺 `#include "goodix-qsee-proto.h"`
-  >   （上游 commit bug）已在 tarball 补上。重编中。
-  > - ⚠️ TZ 一旦 listener 被拒会卡住后续 QSEECOM 调用 → 每次测 gfharness 前需重启设备。
-  > - 注意：设备 pacman 源是清华 tuna（ustc 已墙），kupfer chroot 偶发 ustc 超时重试即可。
-  1. **内核补丁**: `git format-patch` 从 ~/elish-fp-work/linux-{goodix-fp-spi,qcom-qseecom-tee} 两分支（各为相对 v7.1 的独立 series）→ 生成 0009/0010 补丁接进 pkgbuilds/linux/sm8250/ PKGBUILD（source/prepare 同现有 8 补丁模式）；注意 mdt_loader.c 扩展和 uapi tee.h 是 qseecom-tee 分支带的
-  2. **config 四项**: `CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE=y`（改，现为 GENERIC，sm8250.config L2083-2086）+ `CONFIG_QCOM_QSEECOM=y`（开，L2086）+ `CONFIG_TEE_QSEECOM=y`、`CONFIG_INPUT_GOODIX_FP_SPI=y`（新；QCOM_MDT_LOADER/TEE 已 =y 备好）
-  3. **DT**: 从 wrobelda elish-common.dtsi 摘 fingerprint 节点（goodix,gf3626 + interrupts 23 EDGE_RISING + reset 125 + vdd-supply vreg_l10a_3p0 + firmware-name="gfenu" + fp_int_default pinctrl）合入本仓 DT 来源（pmOS sm8250 fork 7.2.0 的 elish dts，先 diff 再摘）
-  4. **固件+用户态**: A 槽 Android 提取 gfenu.mdt+b00-b07 → /lib/firmware（勿入 git）；打包 qsee-supplicant（check() 跑 make check）+ libfprint goodixqsee 分支（ALARM fprintd ABI 先核对）+ udev 60-goodix-qsee.rules + systemd 两 unit（supplicant 先于 qsee-app-loader@gfenu）+ /etc/pam.d/gdm-fingerprint（与 gdm-password 分离，勿动 ssh 栈）+ fprintd DeviceAllow drop-in（/dev/goodix_fp rw + char-tee rw）
-  5. **设备验证（按破坏性递增）**: 重刷内核+DT → dmesg 见 goodix_fp misc 节点 + /sys…/firmware_name=gfenu → `gfharness --enumerate`（无破坏，验 TA 兼容性/184B 响应）→ fprintd-enroll → GDM 登录 → Denial 解锁；IRQ wake 依赖 dwc3 suspend 修复（另一 TODO），先只做亮屏解锁
-   风险提示: elish 的 gfenu 与 enuma 版本差异未验证，步骤 5 的 enumerate 若命令号/payload 尺寸对不上，回 docs/research-fingerprint.md §风险 重新对协议
-   实施备注: 补丁编号现役为 0011（qseecom-tee）/0012（goodix-fp-spi）——research 文档写 0009/0010 时扬声器补丁尚未占用；
-   两分支是浅克隆 squash 提交，补丁用「wrobelda vs 主线 v7.1 全量 diff」生成（v7.1 tag 已 fetch 进 ~/elish-fp-work 两个仓库）。
 
 ### Denial 桌面
 
@@ -310,4 +163,13 @@
 - [x] 持久安装修复：正式 linux-sm8250 7.2.0-3 已构建、安装、更新 boot_b 并重启验证；8 颗 PLL=0x670、GLOBAL_EN=1，PUP/Wake 错误均为 0。
 - [ ] 验证并修正左右声道/各功放 slot 映射（当前硬件读回按 bus 分组）。
 
-- [ ] 扬声器停止播放阶段仍有 POST_PMD Main AMP event failed=-110，需独立排查（启动 PUP 问题已解决）。
+- [x] 扬声器停止播放阶段 POST_PMD Main AMP event failed=-110（0016 已处理，7.2.0-7 实测无错误；启动 PUP 问题更早已解决）。
+  - 2026-12-18：0016 已在 INT_BOOST 关闭路径将 PDN_DONE 超时降为 warning 并视为成功（PUP/PLL 路径未改）；7.2.0-7 实机播放/停止验证通过：8 颗功放 PLL=0x00000670、GLOBAL_EN=1，停止后约 5 秒挂起时全部清零，dmesg 无 PUP/PDN/Main AMP/Wake/Disable handshake 日志，pw-play rc=0；实际出声与声道映射待听音确认。
+  - 2026-12-18：PM8150B SPMI `qcom,haptics@c000` 控制器（非 i2c@5a AW8697）由 0015 驱动；0013 中 AW8697 节点 disabled 以解除 IRQ129 冲突。7.2.0-7 实机 FF_CONSTANT 上传/播放/停止/删除全通过，vdd_hap_boost 播放期 use_count=1、前后关闭，无 dmesg 错误。最终确认本机没有物理振动马达，因此无振感是预期结果；0015 仅提供 PMIC haptics 控制器的软件接口，不作为马达功能验收项。
+
+### 2026-12-18 实测（kernel 7.2.0-7 + csot-fpc 设备包 0.1-3，B 槽）
+
+- [x] **马达 FF 测试（软件）**：`/tmp/test-haptics-aarch64 /dev/input/event0 1200 32767` 上传 FF_CONSTANT、播放、停止并 EVIOCRMFF，rc=0；`qti-haptics` 注册 `/dev/input/event0`，`FF=120070000`，debugfs 有 `effect0..5` 六个预定义波形；`vdd_hap_boost` 播放前关闭、播放中 use_count=1、结束后关闭，dmesg 无错误。
+- [x] **振动问题结案（2026-12-18 用户确认）**：本机没有物理振动马达。远程 FF_CONSTANT、PM8150B haptics 寄存器 BUSY、play IRQ、GPIO5/boost 使能均正常，却不能作为存在马达的证据；无振感和无明显马达负载均符合硬件事实。诊断模块已卸载，设备恢复原生 `qti-haptics` 驱动，充电已恢复，无待办。
+- [x] **扬声器测试（软件/寄存器）**：`pw-play --target alsa_output.platform-sound.HiFi__Speaker__sink` 播放 6s/3s 440Hz 测试音，rc=0；播放中 bus 1/3 的 0x40..0x43 共 8 颗 cs35l41 均 `PLL=0x00 0x00 0x06 0x70`、`GLOBAL_PWR=0x00 0x00 0x00 0x01`；停止后约 5 秒挂起时 8 颗 GLOBAL_PWR 全部变为 0；播放/停止窗口 dmesg 无 cs35l41/PUP/PDN/Main AMP/Wake/Disable handshake 错误。实际出声与左右/各功放 slot 映射仍需听音确认。
+- [ ] **现场听音验收**：用户确认 8 颗功放实际出声及左右声道/功放 slot 映射；振动项已因本机无物理马达结案。
