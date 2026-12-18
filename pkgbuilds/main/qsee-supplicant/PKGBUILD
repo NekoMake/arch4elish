@@ -1,7 +1,7 @@
 _mode=host
 pkgname=qsee-supplicant
 pkgver=0.1.1
-pkgrel=2
+pkgrel=3
 _arches=specific
 arch=(aarch64)
 license=(BSD-2-Clause)
@@ -9,11 +9,19 @@ url="https://github.com/wrobelda/qsee-supplicant"
 pkgdesc="QSEE trusted-application loader and listener supplicant (goodix fingerprint stack)"
 depends=(glibc gcc-libs)
 makedepends=()
-source=("qsee-supplicant-0.1.1.tar.gz")
-sha256sums=('bf99ba0bb9c5e4cecac14b16ce1536bf9f1f32f6742a1c0daca7b6bad7894748')
+source=(
+    "qsee-supplicant-0.1.1.tar.gz"
+    "qsee-supplicant-rpmb-gatekeeper.patch"
+)
+sha256sums=(
+    'bf99ba0bb9c5e4cecac14b16ce1536bf9f1f32f6742a1c0daca7b6bad7894748'
+    'b604b50e0b841b926cf3381d0325f3edaf424f90799a5e0470bdf706fe851f44'
+)
 
 prepare() {
     mv "${srcdir}/qsee-supplicant" "${srcdir}/${pkgname}-${pkgver}"
+    patch -Np1 -d "${srcdir}/${pkgname}-${pkgver}" \
+        -i "${srcdir}/qsee-supplicant-rpmb-gatekeeper.patch"
 }
 
 build() {
