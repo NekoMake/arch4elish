@@ -8,7 +8,7 @@
 - [x] **音频验证**：PipeWire/WirePlumber 正常出现 Speaker sink 与 Mic source；`pw-play` rc=0；8 颗 CS35L41 复核 `PLL=0x0670`、`GLOBAL_PWR=1`、左侧 `SP_FRAME_RX_SLOT=0`、右侧 `=1`。
 - [x] **指纹 polkit**：新增 `rootfs/etc/polkit-1/rules.d/50-elish-fprint.rules` 允许 user 操作 `net.reactivated.fprint.device.*`，`fprintd-enroll` 可进入 `enroll-stage-passed`。
 - [x] **rmtfs 修复（7.2.0-11）**：DTS 增加 `rmtfs@93000000`（`qcom,rmtfs-mem`、`client-id=1`、省略 `qcom,vmid`），rootfs drop-in 将 `rmtfs.service` 改为 `/usr/bin/rmtfs -r -P`。实机验证 `rmtfs.service` active、`/dev/qcom_rmtfs_mem1` 存在、`/proc/iomem` 保留区间在位、`systemctl --failed` 为空。
-- [x] **开机画面**：`elish-boot-splash-1.0-10` 包已构建（`Theme=elish-splash`、`DeviceScale=2`），主题固定 `DejaVu Sans 12`/`DejaVu Sans Mono 12` 解决 initramfs 字体膨胀；默认 splash 镜像构建验证 `initramfs` 18,061,955 B、`aboot` 31,625,216 B（修复前约 65MB/78MB）；已实机刷入 B 槽并成功启动，`/boot` 62M/85M、`plymouthd` 正常启动/退出、`systemctl --failed` 为空；`nosplash` 镜像已验证不含 plymouth。
+- [x] **开机画面**：`elish-boot-splash-1.0-11` 包已构建（`Theme=elish-splash`、`DeviceScale=2`，logo 上移至 `(H-h)*0.42`），主题固定 `DejaVu Sans 12`/`DejaVu Sans Mono 12` 解决 initramfs 字体膨胀；默认 splash 镜像构建验证 `initramfs` 18,061,955 B、`aboot` 31,625,216 B（修复前约 65MB/78MB）；已实机刷入 B 槽并成功启动，`/boot` 62M/85M、`plymouthd` 正常启动/退出、`systemctl --failed` 为空；`nosplash` 镜像已验证不含 plymouth。
 - [x] **构建源**：aarch64 基础源从 USTC 切到清华 TUNA（`pkgbuilds/repos.yml`），避免 chroot pacstrap 的 TLS 随机失败。
 > 设备无 RTC，**每次开机时间会跳回 1972**，先 `sudo date -s "<UTC时间>"` 再动 pacman。
 > sudo 卡死时: `faillock --user user --reset`；ssh 一条命令只放一个 `sudo`。

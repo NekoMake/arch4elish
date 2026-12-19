@@ -3,7 +3,7 @@ _nodeps=true
 pkgname=elish-boot-splash
 pkgdesc="Plymouth MI-logo boot splash for Xiaomi Pad 5 Pro (elish)"
 pkgver=1.0
-pkgrel=10
+pkgrel=11
 _arches=specific
 arch=(aarch64)
 license=(MIT)
@@ -17,7 +17,7 @@ source=(
 sha256sums=(
     ea4b595e9da4fdf1c8fb4210d3756f9688388e52a58be51cc7fd5f8563c20c65
     98ba2d526ca941f6d9e62da4d5afc6b9308818d0a89f488cf0d14672b27848b9
-    43e624e5386b80b4899cc11d56ccebb1f8c1ad7890c82eaf8925973e9c2ce251
+    6ea81883348f055411709be6fdc2fc77eae77aa17755e17b055c25181d9a4af1
 )
 
 package() {

@@ -30,7 +30,7 @@ pkgs_exclude = ["elish-boot-splash"]
 | `PKGBUILD` | depends=(plymouth ttf-dejavu)；装 45-plymouth.conf + /usr/share/elish-boot-splash/plymouthd.conf + 主题 elish-splash |
 | `45-plymouth.conf` | `/etc/kupfer/mkinitcpio.conf.d/45-plymouth.conf`：`HOOKS=(base firmwaresearchpath udev plymouth autodetect modconf block)`，排在 51-rootfs.conf 前，由 51 的 `+=` 追加 rootfs 段 |
 | `plymouthd.conf` | `[Daemon] Theme=elish-splash ShowDelay=0 DeviceScale=2` |
-| `elish-splash-theme.tar.gz` | 主题文件，解压到 `/usr/share/plymouth/themes/elish-splash/`；`.plymouth` 显式固定 `Font=DejaVu Sans 12` / `MonospaceFont=DejaVu Sans Mono 12` 避免 initramfs 塞入 CJK 大字体 |
+| `elish-splash-theme.tar.gz` | 主题文件，解压到 `/usr/share/plymouth/themes/elish-splash/`；`.plymouth` 显式固定 `Font=DejaVu Sans 12` / `MonospaceFont=DejaVu Sans Mono 12` 避免 initramfs 塞入 CJK 大字体；script 中 logo 纵向位置为 `(H-h)*0.42`（略高于屏幕中心） |
 | `elish-boot-splash.install` | post_install 把 plymouthd.conf 写到 `/etc/plymouth/plymouthd.conf`（该文件属于 plymouth 包且是 backup 文件，不能由本包直接拥有，否则 pacman 文件冲突） |
 
 设备侧 cmdline（`pkgbuilds/device/device-sm8250-xiaomi-elish/PKGBUILD` heredoc，pkgrel=6）:
@@ -76,7 +76,7 @@ kupferbootstrap image build nosplash
   `initramfs` 15,200,800 B / `aboot` 28,766,208 B。设备 `/boot`（85MB）可正常容纳。
 - 当前主缓存镜像为默认 splash 构建（已注入 rootfs overlay v3，`root.img` 已同步进
   `full.img`）；已刷入设备 B 槽（`boot_b`、`esp`、`linux`，`erase dtbo_b`），启动后
-  `/boot` 62M/85M、`plymouth` 26.134.222-3 + `elish-boot-splash` 1.0-10 在位、
+  `/boot` 62M/85M、`plymouth` 26.134.222-3 + `elish-boot-splash` 1.0-11 在位、
   `plymouthd` 正常启动/退出，`systemctl --failed` 为空。旧 nosplash 镜像备份在
   `~/.cache/kupfer/images/backup-20261219-7.2.0-11-nosplash/`。
 
