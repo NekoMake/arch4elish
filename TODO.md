@@ -8,7 +8,7 @@
 - [x] **音频验证**：PipeWire/WirePlumber 正常出现 Speaker sink 与 Mic source；`pw-play` rc=0；8 颗 CS35L41 复核 `PLL=0x0670`、`GLOBAL_PWR=1`、左侧 `SP_FRAME_RX_SLOT=0`、右侧 `=1`。
 - [x] **指纹 polkit**：新增 `rootfs/etc/polkit-1/rules.d/50-elish-fprint.rules` 允许 user 操作 `net.reactivated.fprint.device.*`，`fprintd-enroll` 可进入 `enroll-stage-passed`。
 - [x] **rmtfs 修复（7.2.0-11）**：DTS 增加 `rmtfs@93000000`（`qcom,rmtfs-mem`、`client-id=1`、省略 `qcom,vmid`），rootfs drop-in 将 `rmtfs.service` 改为 `/usr/bin/rmtfs -r -P`。实机验证 `rmtfs.service` active、`/dev/qcom_rmtfs_mem1` 存在、`/proc/iomem` 保留区间在位、`systemctl --failed` 为空。
-- [x] **开机画面**：`elish-boot-splash-1.0-9` 包已构建（`Theme=elish-splash`、`DeviceScale=2`）；`nosplash` 镜像已验证不含 plymouth。
+- [x] **开机画面**：`elish-boot-splash-1.0-10` 包已构建（`Theme=elish-splash`、`DeviceScale=2`），主题固定 `DejaVu Sans 12`/`DejaVu Sans Mono 12` 解决 initramfs 字体膨胀；默认 splash 镜像构建验证 `initramfs` 18,061,955 B、`aboot` 31,625,216 B（修复前约 65MB/78MB）；`nosplash` 镜像已验证不含 plymouth。默认 splash 实机待验证。
 - [x] **构建源**：aarch64 基础源从 USTC 切到清华 TUNA（`pkgbuilds/repos.yml`），避免 chroot pacstrap 的 TLS 随机失败。
 > 设备无 RTC，**每次开机时间会跳回 1972**，先 `sudo date -s "<UTC时间>"` 再动 pacman。
 > sudo 卡死时: `faillock --user user --reset`；ssh 一条命令只放一个 `sudo`。
@@ -136,9 +136,9 @@
 
 ### 系统杂项
 
-- [ ] **开机画面（Plymouth elish-splash，构建开关+本地包已实现 2026-12-18；2026-12-19 nosplash 镜像已构建并刷入验证，默认带 splash 待实机验证）**: `Theme=elish-splash`、`DeviceScale=2`，详见 `BOOT-SPLASH.md`。
+- [ ] **开机画面（Plymouth elish-splash，构建开关+本地包已实现 2026-12-18；2026-12-19 nosplash 镜像已刷入验证，默认带 splash 镜像已重建并验证尺寸、待实机验证）**: `Theme=elish-splash`、`DeviceScale=2`，详见 `BOOT-SPLASH.md`。
   - 构建参数: `kupferbootstrap image build`（default，带动画）/ `image build nosplash`（不带，仍 quiet 黑屏安静启动）。实现 = `~/.config/kupfer/kupferbootstrap.toml` 的 `profiles.default.pkgs_include=["elish-boot-splash"]` + `profiles.nosplash`（parent=default, pkgs_exclude 该包），已用 resolve_profile 验证。
-  - 新包 `pkgbuilds/device/elish-boot-splash/`（已同步到 `~/.cache/kupfer/pkgbuilds/`）: depends=(plymouth)；`45-plymouth.conf` → `/etc/kupfer/mkinitcpio.conf.d/`（HOOKS 基础段重定义插 plymouth 于 udev 后，51-rootfs.conf += 追加）；`plymouthd.conf`（Theme=spinner ShowDelay=0 DeviceScale=2）装到 /usr/share/ 并由 `.install` post_install 写 `/etc/plymouth/plymouthd.conf`（该文件属 plymouth 包且 backup，不能直接拥有否则 pacman 文件冲突）。
+  - 新包 `pkgbuilds/device/elish-boot-splash/`（已同步到 `~/.cache/kupfer/pkgbuilds/`）: depends=(plymouth ttf-dejavu)；`45-plymouth.conf` → `/etc/kupfer/mkinitcpio.conf.d/`（HOOKS 基础段重定义插 plymouth 于 udev 后，51-rootfs.conf += 追加）；`plymouthd.conf`（Theme=elish-splash ShowDelay=0 DeviceScale=2）装到 /usr/share/ 并由 `.install` post_install 写 `/etc/plymouth/plymouthd.conf`（该文件属 plymouth 包且 backup，不能直接拥有否则 pacman 文件冲突）。
   - elish device PKGBUILD（pkgrel=5）cmdline 已改为 `cma=256M quiet splash vt.global_cursor_default=0`（已同步 cache）。
   - 设备侧待做: 装 plymouth + 部署 conf（或 pacman -U 构建出的 elish-boot-splash 包）→ mkinitcpio-overwrite + mkinitcpio -p linux + update-bootimg → 重启验证；已备份 aboot（主机 /tmp/opencode/elish-boot-splash/aboot-before-splash-20261218.img，设备 /boot/aboot.img.no-splash）。设备 2026-12-18 23:2x 起 USB 断连（主机无 USB gadget 网卡），恢复后继续。
   - 主机 sudo 密码不是 123456（构建本地包需用户输入）；设备 sudo 仍是 123456。

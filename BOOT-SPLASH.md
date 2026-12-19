@@ -1,7 +1,7 @@
 # 开机画面（Plymouth elish-splash，构建参数可选）
 
-> 2026-12-19 状态：`nosplash` 镜像已构建并刷入 B 槽运行验证；默认带 splash 的
-> `elish-boot-splash` 包已构建，尚未在实机刷入验证。
+> 2026-12-19 状态：`nosplash` 镜像已刷入 B 槽运行验证；默认带 splash 镜像已
+> 重新构建并验证体积（initramfs 18.1MB / aboot 31.6MB），尚未在实机刷入验证。
 > 方案：默认构建带开机动画；`kupferbootstrap image build nosplash` 不带。
 
 ## 构建参数（profile 继承，无需改 kupferbootstrap 源码）
@@ -26,10 +26,10 @@ pkgs_exclude = ["elish-boot-splash"]
 
 | 文件 | 作用 |
 |---|---|
-| `PKGBUILD` | depends=(plymouth)；装 45-plymouth.conf + /usr/share/elish-boot-splash/plymouthd.conf + 主题 elish-splash |
+| `PKGBUILD` | depends=(plymouth ttf-dejavu)；装 45-plymouth.conf + /usr/share/elish-boot-splash/plymouthd.conf + 主题 elish-splash |
 | `45-plymouth.conf` | `/etc/kupfer/mkinitcpio.conf.d/45-plymouth.conf`：`HOOKS=(base firmwaresearchpath udev plymouth autodetect modconf block)`，排在 51-rootfs.conf 前，由 51 的 `+=` 追加 rootfs 段 |
 | `plymouthd.conf` | `[Daemon] Theme=elish-splash ShowDelay=0 DeviceScale=2` |
-| `elish-splash-theme.tar.gz` | 主题文件，解压到 `/usr/share/plymouth/themes/elish-splash/` |
+| `elish-splash-theme.tar.gz` | 主题文件，解压到 `/usr/share/plymouth/themes/elish-splash/`；`.plymouth` 显式固定 `Font=DejaVu Sans 12` / `MonospaceFont=DejaVu Sans Mono 12` 避免 initramfs 塞入 CJK 大字体 |
 | `elish-boot-splash.install` | post_install 把 plymouthd.conf 写到 `/etc/plymouth/plymouthd.conf`（该文件属于 plymouth 包且是 backup 文件，不能由本包直接拥有，否则 pacman 文件冲突） |
 
 设备侧 cmdline（`pkgbuilds/device/device-sm8250-xiaomi-elish/PKGBUILD` heredoc，pkgrel=6）:
@@ -59,6 +59,23 @@ kupferbootstrap image build nosplash
 默认 profile 预期: ABL 小米 logo → Plymouth elish-splash（竖屏，msm/nt36523 内建驱动）→ GDM 登录界面（gdm.service 自带 plymouth quit 联动）。实机待验证。
 
 回滚: 刷回 `/boot/aboot.img.no-splash` 到 boot_b（或重建 nosplash 镜像重刷 boot_b/linux）；卸包 `pacman -R elish-boot-splash plymouth`。
+
+## initramfs/aboot 膨胀修复（2026-12-19）
+
+- 根因：`/usr/lib/initcpio/install/plymouth` 会读取主题的 `Font` / `MonospaceFont`，并通过
+  `plymouth-font-file` 把匹配到的字体塞进 initramfs。主题未设置时回退到 `Sans` / `monospace`，
+  fontconfig 匹配到 `NotoSansCJK-Regular.ttc`（约 19MB）等大字体，initramfs 涨到约 65MB、
+  aboot 涨到约 78MB，把设备 85MB 的 `/boot` 分区撑爆。
+- 修复：主题 `elish-splash.plymouth` 显式固定 `Font=DejaVu Sans 12`、
+  `MonospaceFont=DejaVu Sans Mono 12`；`PKGBUILD` pkgrel=10 并加 `depends=(plymouth ttf-dejavu)`。
+  initramfs 只包含 3 个小字体：`Plymouth.ttf`、`Plymouth-monospace.ttf`、
+  `Plymouth-monospace-bold.ttf`。
+- 默认 splash 镜像构建验证（7.2.0-11）：`initramfs-linux.img` **18,061,955 B**、
+  `aboot.img` **31,625,216 B**、`Image.gz` 13,369,985 B；对比 `nosplash` 基线
+  `initramfs` 15,200,800 B / `aboot` 28,766,208 B。设备 `/boot`（85MB）可正常容纳。
+- 当前主缓存镜像为默认 splash 构建（已注入 rootfs overlay v3，`root.img` 已同步进
+  `full.img`）；设备仍运行 `nosplash` 7.2.0-11，splash 实机待验证。
+  旧 nosplash 镜像备份在 `~/.cache/kupfer/images/backup-20261219-7.2.0-11-nosplash/`。
 
 ## 关键事实备忘
 
