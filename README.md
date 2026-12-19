@@ -43,7 +43,7 @@ rootfs/               设备根文件系统覆盖（真相源，改动同时更�
   usr/share/wayland-sessions/denial.desktop
 setup-greeter.sh.legacy-greetd   旧 greetd+sway+gtkgreet 方案（已废弃，留档）
 kupferbootstrap/      kupferbootstrap 源（download_file 有重试加固）
-BOOT-SPLASH.md        开机画面（Plymouth 动画 / 安静启动）实施方案，未实施
+BOOT-SPLASH.md        开机画面（Plymouth elish-splash）：默认构建带，`image build nosplash` 不带
 ```
 
 ## 镜像构建（主机）
@@ -157,7 +157,7 @@ cairo 非法 UTF-8 会静默停止后续绘制；缺 emoji 字体全变方块。
 
 ## 传感器 + 自动旋转（2026-12-12 全链路打通）
 
-链路: **SLPI DSP → hexagonrpcd(FastRPC) → libssc → iio-sensor-proxy → denial-iio-bridge → deniald 自动旋转**
+链路: **SLPI DSP → hexagonrpcd(FastRPC) → libssc → iio-sensor-proxy → deniald 自动旋转**
 
 - 硬件事实: elish 的加速度计(LSM6DSO)/光感(BU27030)/罗盘(AK0991x)/SAR 全挂 SLPI，无内核 iio 驱动。
   内核侧只需 `/dev/fastrpc-sdsp`（CONFIG_QCOM_FASTRPC=y 原生有）
@@ -170,17 +170,19 @@ cairo 非法 UTF-8 会静默停止后续绘制；缺 emoji 字体全变方块。
 - 服务链: `elish-qcom-rootfs.service` → `hexagonrpcd-sdsp.service`（fastrpc 用户, `-R /var/lib/qcom/...`）→ `iio-sensor-proxy.service`（Magma override: After/Wants + Restart=on-failure）
 - udev: `60-fastrpc.rules`（/dev/fastrpc-* root:fastrpc 0660）、`81-libssc-xiaomi-elish.rules`（SSC mount matrix + ssc-accel 类型）
 - polkit: `49-elish-sensor.rules` 允许 user claim sensor（SSH 非 seat 场景需要；真实桌面 seat 会话本就放行）
-- **Denial 0.7.0 只认 Phonewave 的 `org.steinerd.Sensors1`**（denialwm/denial#391），
-  不消费 iio-sensor-proxy → 部署 `denial-iio-bridge`（mumuxiao722/denial-iio-bridge，纯 Python + PyGObject，
-  246 行）在 system bus 冒充 org.steinerd.Sensors1，转发 Claim/Release + PropertiesChanged 到 net.hadess.SensorProxy
+- **Denial 0.7.4 起原生支持 iio-sensor-proxy fallback**（denialwm/denial#391，上游提交 f1422a7）：
+  `org.steinerd` 不可用时，deniald 直接消费 `net.hadess.SensorProxy` 的方向、光线和接近传感器；
+  steinerd 后续出现时会自动接管。原先临时的 `denial-iio-bridge` 已从设备和 rootfs 删除，
+  `flavour-denial` 通过 `denial>=0.7.4` 保证新镜像具备原生支持。
 - 交叉编译要点: meson cross file + PKG_CONFIG_LIBDIR 指向手工拼装的 aarch64 sysroot（从 ALARM 镜像下载
   glib2/pcre2/libffi/util-linux/sysprof/libqmi/libmbim/protobuf-c/json-c 等包解压）；libssc 的
   glib-compile-resources 2.90 需 --target 显式输出（meson.build 已改 custom_target）
 - 实测: ssccli 加速度计/光感/磁力计/罗盘四路出数；monitor-sensor orientation 随平板转动实时变化；
   deniald 日志 `claimed a system sensor sensor="orientation"` + `applied automatic orientation rotation=Rotate90`
-- **上游跟踪（denialwm/denial#391 backlog）**: Denial 原生支持 iio-sensor-proxy fallback 后，
-  **删除 denial-iio-bridge**（`rm /usr/libexec/denial-iio-bridge /usr/lib/systemd/system/denial-iio-bridge.service
-  /usr/share/dbus-1/system.d/org.steinerd.conf` + disable service + rootfs 同步删除）
+- **验证要求（denialwm/denial#391 已完成）**: deniald 日志应显示
+  `claimed a system sensor sensor="orientation" service="iio-sensor-proxy"`；
+  设备 rootfs 不再部署 `/usr/libexec/denial-iio-bridge`、其 systemd service、
+  multi-user.target wants 链接或 `/usr/share/dbus-1/system.d/org.steinerd.conf`。
 
 ## 设备网络（USB gadget NAT，主机侧）
 

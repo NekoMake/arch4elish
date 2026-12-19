@@ -36,7 +36,8 @@ for bus in 1 3; do
   for addr in 40 41 42 43; do
     PLL=$(sudo i2ctransfer -f -y "$bus" w4@0x$addr 0x00 0x00 0x2c 0x04 r4)
     PWR=$(sudo i2ctransfer -f -y "$bus" w4@0x$addr 0x00 0x00 0x20 0x14 r4)
-    printf '%s-00%s PLL=%s GLOBAL_PWR=%s\n' "$bus" "$addr" "$PLL" "$PWR"
+    SLOT=$(sudo i2ctransfer -f -y "$bus" w4@0x$addr 0x00 0x00 0x48 0x20 r4)
+    printf '%s-00%s PLL=%s GLOBAL_PWR=%s SP_FRAME_RX_SLOT=%s\n' "$bus" "$addr" "$PLL" "$PWR" "$SLOT"
     if [[ "$PLL" != '0x00 0x00 0x06 0x70' || "$PWR" != '0x00 0x00 0x00 0x01' ]]; then FAIL=1; fi
   done
 done

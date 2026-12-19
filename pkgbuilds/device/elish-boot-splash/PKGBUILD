@@ -1,0 +1,30 @@
+_mode=cross
+_nodeps=true
+pkgname=elish-boot-splash
+pkgdesc="Plymouth MI-logo boot splash for Xiaomi Pad 5 Pro (elish)"
+pkgver=1.0
+pkgrel=9
+_arches=specific
+arch=(aarch64)
+license=(MIT)
+depends=(plymouth)
+install=elish-boot-splash.install
+source=(
+    45-plymouth.conf
+    plymouthd.conf
+    elish-splash-theme.tar.gz
+)
+sha256sums=(
+    ea4b595e9da4fdf1c8fb4210d3756f9688388e52a58be51cc7fd5f8563c20c65
+    98ba2d526ca941f6d9e62da4d5afc6b9308818d0a89f488cf0d14672b27848b9
+    15d8f3cfed7706da3488f55e59834da9d362428468548e3803229b4243de0250
+)
+
+package() {
+    install -Dm644 "$srcdir"/45-plymouth.conf "$pkgdir"/etc/kupfer/mkinitcpio.conf.d/45-plymouth.conf
+    # plymouth owns /etc/plymouth/plymouthd.conf (backup file); install our
+    # copy under /usr/share and let the install script write the config.
+    install -Dm644 "$srcdir"/plymouthd.conf "$pkgdir"/usr/share/elish-boot-splash/plymouthd.conf
+    install -d "$pkgdir"/usr/share/plymouth/themes/elish-splash
+    tar -xzf "$srcdir"/elish-splash-theme.tar.gz -C "$pkgdir"/usr/share/plymouth/themes/elish-splash
+}

@@ -3,7 +3,7 @@ _kernelname=sm8250
 pkgbase="linux-$_kernelname"
 _desc="Qualcomm SM8250 kernel"
 pkgver=7.2.0
-pkgrel=8
+pkgrel=11
 _arches=specific
 arch=(aarch64)
 license=(GPL2)
@@ -44,10 +44,11 @@ source=(
     0013-fp-debug.patch
     0014-elish-fpc-qsee-hw.patch
     0016-cs35l41-ignore-pdn-done-timeout.patch
+    0017-sm8250-xiaomi-elish-rmtfs-mem.patch
 )
 sha256sums=('SKIP'
             'SKIP'
-            '3cc573e832cfeb1f9ad39a4b886075616edf7d0a2ab8ede2c9b386d4372b6343'
+            '8f0d3bcea722896298c1745f1ba15570712a2e8d9c5d933edc80484e4d3b9362'
             '66644820faa950a5fc59181f5aefcbed6d7ed652b29aee69979a2be2a032025d'
             'ae2e95db94ef7176207c690224169594d49445e04249d2499e9d2fbc117a0b21'
             'c20dce380025de175fe9a551b247b3fb05ecf068eef63e773f82b36be9568270'
@@ -66,7 +67,8 @@ sha256sums=('SKIP'
             'SKIP'
             'SKIP'
             '61e6d27d388ddf9da7a20e8bcdf01fba573a3351761806bfbce331101ea0f43c'
-            'bcda25adce5a2eaf08429e66122fcc9c1255ea177f54345da29e4b83438be67a')
+            'bcda25adce5a2eaf08429e66122fcc9c1255ea177f54345da29e4b83438be67a'
+            '3ebfda46e65e2aa1f52edbcad4c5cddcacce8340211ad64461c5efe859f462a7')
 
 _srcname="linux-${_commit}"
 
@@ -103,6 +105,7 @@ prepare() {
     # + 0014: FPC electrical driver and separate BOE/CSOT FPC DTBs;
     #   original BOE/CSOT Goodix DTBs remain available.
     # + 0016: cs35l41 ignore benign PDN_DONE timeout on shutdown (elish).
+    # + 0017: reserve rmtfs memory for remote filesystem (rmtfs_mem).
     for p in "$srcdir"/00[0-9][0-9]-*.patch; do
         patch -Np1 -i "$p"
     done

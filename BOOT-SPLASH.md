@@ -1,115 +1,70 @@
-# 开机画面方案（Plymouth 动画 / 安静启动）
+# 开机画面（Plymouth elish-splash，构建参数可选）
 
-> 2026-12-12 调研留档。当前设备 **未做任何改动**，以下为实施手册。
-> 结论先行：**可以做，标准方案就是 Plymouth**，且这台设备条件齐备——
-> ALARM extra 源直接有 plymouth 包（26.134.222-3, aarch64），GDM 自带 plymouth 联动。
+> 2026-12-19 状态：`nosplash` 镜像已构建并刷入 B 槽运行验证；默认带 splash 的
+> `elish-boot-splash` 包已构建，尚未在实机刷入验证。
+> 方案：默认构建带开机动画；`kupferbootstrap image build nosplash` 不带。
 
-## 现状与根因
+## 构建参数（profile 继承，无需改 kupferbootstrap 源码）
 
-开机满屏刷"代码"（内核日志 + systemd 绿色 OK 行）的根因：
+`~/.config/kupfer/kupferbootstrap.toml`:
 
-- `/etc/kupfer/deviceinfo` 里**没有 `deviceinfo_kernel_cmdline` 行**，
-  update-bootimg.sh 拼出的 cmdline 是 `kupfer earlymodules= console=tty0`
-  （`/proc/cmdline` 实测确认）——**连 `quiet` 都没有**，printk 全量上屏。
-- mkinitcpio HOOKS 无 `kms`，`MODULES=()` 空，`earlymodules` 空
-  → initramfs 阶段无显示驱动，DRM（msm=y 内建 + panel-nt36523=y 内建）要等内核
-  挂上 rootfs 后才点亮面板。
+```toml
+[profiles.default]
+pkgs_include = ["elish-boot-splash"]
 
-关键事实（已核实）：
+[profiles.nosplash]
+parent = "default"
+pkgs_exclude = ["elish-boot-splash"]
+```
 
-| 项 | 状态 |
+- 带动画: `kupferbootstrap image build`
+- 不带动画: `kupferbootstrap image build nosplash`
+- `nosplash` 仍保留 cmdline 的 `quiet splash`（`quiet` 安静启动；无 plymouth 包/hook 时
+  `splash` 无副作用），只是不装 plymouth 与 hook。
+
+## 本地包 `pkgbuilds/device/elish-boot-splash/`
+
+| 文件 | 作用 |
 |---|---|
-| plymouth 包 | ALARM extra 有，`pacman -S plymouth` 即可 |
-| gdm.service | 自带 `Conflicts=plymouth-quit.service` + `After=plymouth-start.service` + `OnFailure=plymouth-quit.service`，注释明确"quits plymouth on its own" → 动画可持续到 GDM 登录界面，无需任何额外配置 |
-| 显示驱动 | `CONFIG_DRM_MSM=y`、`CONFIG_DRM_MSM_DSI_7NM_PHY=y`、`CONFIG_DRM_PANEL_NOVATEK_NT36523=y` 全部**内建**（不是模块），initramfs 无需放模块，`plymouth` hook 上了 DRM 就能直接画 |
-| 面板 | 原生竖屏 1600x2560，plymouth 顺势竖屏渲染（和 Android 开机动画同方向，自然） |
-| boot 流程 | ABL 小米 logo → aboot.img（kernel+dtb+initramfs）→ rootfs → GDM |
-| initramfs | `/boot/initramfs-linux.img`，update-bootimg.sh 会自动重打 aboot.img 并 dd 到 boot 分区 |
+| `PKGBUILD` | depends=(plymouth)；装 45-plymouth.conf + /usr/share/elish-boot-splash/plymouthd.conf + 主题 elish-splash |
+| `45-plymouth.conf` | `/etc/kupfer/mkinitcpio.conf.d/45-plymouth.conf`：`HOOKS=(base firmwaresearchpath udev plymouth autodetect modconf block)`，排在 51-rootfs.conf 前，由 51 的 `+=` 追加 rootfs 段 |
+| `plymouthd.conf` | `[Daemon] Theme=elish-splash ShowDelay=0 DeviceScale=2` |
+| `elish-splash-theme.tar.gz` | 主题文件，解压到 `/usr/share/plymouth/themes/elish-splash/` |
+| `elish-boot-splash.install` | post_install 把 plymouthd.conf 写到 `/etc/plymouth/plymouthd.conf`（该文件属于 plymouth 包且是 backup 文件，不能由本包直接拥有，否则 pacman 文件冲突） |
 
-## 方案 A：Plymouth 动画（推荐，spinner 主题）
+设备侧 cmdline（`pkgbuilds/device/device-sm8250-xiaomi-elish/PKGBUILD` heredoc，pkgrel=6）:
+`deviceinfo_kernel_cmdline="cma=256M quiet splash vt.global_cursor_default=0"`
 
-### 设备上先试装（ssh user@172.16.42.1，每条 ssh 只放一个 sudo）
+生效链（pacman 安装 `elish-boot-splash` 自动触发）:
+50-mkinitcpio-overwrite.hook（重写 /etc/mkinitcpio.conf 含 plymouth hook）
+→ 90-linux.hook（mkinitcpio -p linux）
+→ 91-android-bootimg-updater.hook（重打 aboot.img 并刷 boot_b）
 
-```sh
-# 1. 装包
-echo <device-sudo-password> | sudo -S pacman -S plymouth
+注意: 本地改完 `arch4elish-build/pkgbuilds/` 后要同步到 `~/.cache/kupfer/pkgbuilds/`（构建实际读这棵）。
 
-# 2. mkinitcpio 挂 hook（新增 conf.d 文件，不动主 conf）
-#    /etc/mkinitcpio.conf.d/plymouth.conf 内容:
-HOOKS=(base firmwaresearchpath udev plymouth autodetect modconf block rootfsdetect filesystems keyboard rootfsresize fsck)
-
-# 3. 设默认主题 + 重生成 initramfs
-plymouth-set-default-theme -R spinner
-
-# 4. cmdline 加 splash/quiet：在 /etc/kupfer/deviceinfo 末尾加一行
-deviceinfo_kernel_cmdline="quiet splash vt.global_cursor_default=0"
-
-# 5. 重打 aboot.img（pacman hook 在装内核时自动跑，平时手动跑 update-bootimg）
-update-bootimg
-# 注意: 脚本检测到当前 aboot.img 是 kupfer 的（permanent）才会自动 dd 到 boot_b；
-# 若输出 "temporary aboot.img / Skip flashing"，加 -f 强刷
-
-# 6. 重启验证
-reboot
-```
-
-预期效果链：ABL 小米 logo →（initramfs 起 plymouthd，DRM 内建直接点亮）spinner
-动画 → GDM 登录界面接管（gdm 自己 quit plymouth，衔接处 `--retain-splash` 无黑屏跳变）。
-
-### 验收点
-
-- `plymouth --ping`（ssh 到设备时 splash 正在跑应返回 0）? 实际验证看现象即可
-- 动画竖屏正立（面板原生竖屏，应无问题；若倒立说明 plymouth 读 panel orientation，
-  届时用 plymouth.conf.d 的 device scale/rotation 选项，先不动）
-- GDM 出现时无残留 plymouth 画面、无长时间黑屏
-
-### 回滚
+## 构建与验证
 
 ```sh
-# 删 deviceinfo 里那行 cmdline → update-bootimg → 重启；
-# plymouth hook 那份 conf.d 删掉后 initramfs 里没有 plymouth，splash 参数无副作用
-pacman -R plymouth
+# 同步包到构建缓存后构建
+kupferbootstrap packages build --arch aarch64 --force device/elish-boot-splash
+
+# 默认 profile（带 splash）
+kupferbootstrap image build
+# 无 splash profile
+kupferbootstrap image build nosplash
 ```
 
-## 固化（试装成功后做）
+`nosplash` 已实测：镜像中无 `plymouth` / `elish-boot-splash`，开机安静进入 GDM。
 
-1. **rootfs 覆盖**（真相源 `rootfs/`，镜像重刷不丢）：
-   - `rootfs/etc/mkinitcpio.conf.d/plymouth.conf`（HOOKS 带 plymouth）
-   - cmdline 行写入 rootfs 的 deviceinfo 覆盖没法直接放——deviceinfo 属于
-     `device-sm8250-xiaomi-elish` 包的产物。两个选择：
-     a. PKGBUILD 里 `package_device-csot()` 时追加一行
-        `deviceinfo_kernel_cmdline="quiet splash vt.global_cursor_default=0"`（推荐，
-        改 `pkgbuilds/device/device-sm8250-xiaomi-elish/PKGBUILD` 的 heredoc，
-        该处已在追加 `deviceinfo_partitions_data`，同一位置再加即可）
-     b. 或做成设备首启脚本 sed 写入 /etc/kupfer/deviceinfo（不如 a 干净）
-   - `flavour-denial` PKGBUILD 的 depends 加 `plymouth`
-2. **验证一轮镜像构建 + 重刷**（和 TODO 里"带补丁内核重刷"同一轮做即可）
-3. README「目录结构」和踩坑记录补一条
+默认 profile 预期: ABL 小米 logo → Plymouth elish-splash（竖屏，msm/nt36523 内建驱动）→ GDM 登录界面（gdm.service 自带 plymouth quit 联动）。实机待验证。
 
-## 方案 B：只要安静启动（零新包，5 分钟）
+回滚: 刷回 `/boot/aboot.img.no-splash` 到 boot_b（或重建 nosplash 镜像重刷 boot_b/linux）；卸包 `pacman -R elish-boot-splash plymouth`。
 
-不动任何包，只改 cmdline——在 `/etc/kupfer/deviceinfo` 末尾加：
+## 关键事实备忘
 
-```
-deviceinfo_kernel_cmdline="quiet loglevel=3 vt.global_cursor_default=0"
-```
-
-然后 `update-bootimg`（同上加 -f 的问题注意）+ 重启。
-
-效果：systemd 会被内核 cmdline 的 `quiet` 压住（不再刷绿色 OK 行），
-内核日志压到 loglevel=3 → 小米 logo 后黑屏直到 GDM 出现。
-没有动画，但所有"代码"消失。`quiet` 本身对现有 GDM/调试无影响，
-排障时可随时临时去掉（改 deviceinfo → update-bootimg → 重启）。
-
-## 风险与备忘
-
-- **update-bootimg 的 permanent 判定**：脚本解包当前 boot 分区里的 aboot.img，
-  cmdline 含 `kupfer` 才视为 permanent 自动刷写；不符合时需要 `-f`。刷坏有 fastboot
-  兜底（boot_b 可重刷，Android 在 A 槽不受影响）。
-- **initramfs 体积**：plymouth 进 initramfs 后约增 2~6MB；boot_b 上限 192MiB，
-  当前 Image.gz+initramfs 远未到，无压力。保持 gzip 压缩（kupfer 默认已是）。
-- **无 RTC 时间跳 1972 与本方案无关**，但试装当天记得先 `date -s` 再跑 pacman。
-- **plymouth 主题包**：`spinner` 需要 label 插件（plymouth 包自带，无额外依赖）。
-- 未来若想把动画做得更 Android（逐帧序列图 bootanimation 式），可自写 plymouth
-  theme（`/usr/share/plymouth/themes/<name>/<name>.plymouth` + 脚本插件），
-  spinner 先跑通再说。
+- plymouth 在 ALARM extra 源（26.134.222-3 aarch64）
+- `CONFIG_DRM_MSM=y` / `DSI_7NM_PHY=y` / `PANEL_NOVATEK_NT36523=y` 内建，initramfs 无需模块
+- gdm.service 自带 `Conflicts=plymouth-quit.service` + `After=plymouth-start.service`，自己负责 quit plymouth
+- 面板原生竖屏 1600x2560；DeviceScale=2 适配高分屏；主题为 `elish-splash`（不是 spinner）
+- 不要放 `/etc/mkinitcpio.conf.d/`：kupfer 用 `/etc/kupfer/mkinitcpio.conf.d/`，且 45 前缀控制顺序
+- 设备曾出现 deviceinfo 行被 shell 吃引号成 `x27deviceinfo_kernel_cmdline=...x27` 的坑，写文件用 install/scp 别用 echo 嵌套引号

@@ -1,7 +1,7 @@
 _mode=cross
 pkgname=firmware-sm8250-xiaomi-elish
 pkgver=0.1
-pkgrel=0
+pkgrel=1
 _arches=specific
 arch=(aarch64)
 license=(custom:Proprietary)
@@ -9,8 +9,26 @@ options=(!strip)
 _commit="d81ba3dfd6b13a719906b1e1f708fd3e46c8c39b"
 source=(
     https://github.com/lujianhua/xiaomi-elish-firmware/archive/$_commit.tar.gz
+    fpcenu.mdt
+    fpcenu.b00
+    fpcenu.b01
+    fpcenu.b02
+    fpcenu.b03
+    fpcenu.b04
+    fpcenu.b05
+    fpcenu.b06
+    fpcenu.b07
 )
-sha256sums=('a9af1f898c7c017541ed12728687ac2de4e1b661781fc2a33c6805a5524d169e')
+sha256sums=('a9af1f898c7c017541ed12728687ac2de4e1b661781fc2a33c6805a5524d169e'
+    '97da6a8405464128996889465c2fa8384202d490c13aac2c9640694f5e901bb0'
+    '3359efb092317977d61c75eed83e7b94692a20032e2a822597e77943c5371e35'
+    '8e3a144ec4b287b8cd06fcca887cacf7bc557b70db70de34c9e86e7ba3df8fc6'
+    '23544065b6db72d1d012857a686eb105940fd993345255a4dab32dff6665bd0e'
+    'a8589c015ef5b05086296fa208e98482592e1817de8aa4d3aadcd61db15d26a6'
+    '488a507bde0b5fb08b2822f52d3d2f60c5f8b90d6f579cd580c26c938db27b9c'
+    '0dab6fd08e2bee74e273ee4f799688d8cef5fd66c9e5cdd56e36717edd227770'
+    '1558e7edd2aa093f2dcbeb426cf0e676e226a9fa41ac63105a2f44f4790f9acf'
+    'b782b68e81bb5853ff5de4011867bb19f9e8a68632dd31cffc6a665272fac246')
 builddir="xiaomi-elish-firmware-$_commit"
 
 package() {
@@ -34,4 +52,7 @@ package() {
 
 	install -Dm644 "$builddir"/sm8250/venus.mbn -t \
 		"$pkgdir/usr/lib/firmware/qcom/sm8250/xiaomi/elish/"
+
+	install -Dm644 "$srcdir"/fpcenu.* -t \
+		"$pkgdir/usr/lib/firmware/"
 }

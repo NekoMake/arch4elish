@@ -8,39 +8,12 @@
  #include <sound/soc-dapm.h>
  #include <sound/pcm.h>
  #include <sound/pcm_params.h>
-@@ -239,29 +240,33 @@
- 		break;
- 	case TERTIARY_TDM_RX_0:
- 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_DSP_A;
--		snd_soc_dai_set_sysclk(cpu_dai,
-+		ret = snd_soc_dai_set_sysclk(cpu_dai,
- 			Q6AFE_LPASS_CLK_ID_TER_TDM_IBIT,
- 			TDM_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
--
--		for_each_rtd_codec_dais(rtd, j, codec_dai) {
--			ret = snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
--			snd_soc_dai_set_sysclk(codec_dai, 0, TDM_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
--			if (ret < 0) {
--				dev_err(rtd->dev, "TDM fmt err:%d\n", ret);
--				return ret;
--			}
--		}
-+		if (ret < 0)
-+			return ret;
-+
- 		for_each_rtd_codec_dais(rtd, j, codec_dai) {
- 			unsigned int rx_slot;
- 			unsigned int addr;
- 
- 			ret = snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
--			snd_soc_dai_set_sysclk(codec_dai, 0, TDM_BCLK_RATE,
--					       SNDRV_PCM_STREAM_PLAYBACK);
--			if (ret < 0) {
--				dev_err(rtd->dev, "TDM fmt err:%d\n", ret);
-+			if (ret < 0)
+@@ -222,8 +223,17 @@
+ 			if (ret < 0)
  				return ret;
--			}
-+
+ 
+-			ret = snd_soc_dai_set_sysclk(codec_dai, 0,
+-					TDM_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
 +			/* The DAI callback configures only the FS monitor.  The
 +			 * component callback must also program the PLL reference.
 +			 */
@@ -52,8 +25,6 @@
 +
 +			ret = snd_soc_dai_set_sysclk(codec_dai, CS35L41_CLKID_SCLK,
 +					TDM_BCLK_RATE, SND_SOC_CLOCK_IN);
-+			if (ret < 0)
-+				return ret;
- 			/* 0x40/0x43 are the right-hand amplifiers, 0x41/0x42 the
- 			 * left-hand ones; the same address appears on both i2c
- 			 * buses, so the side does not depend on the DT order.
+ 			if (ret < 0)
+ 				return ret;
+ 

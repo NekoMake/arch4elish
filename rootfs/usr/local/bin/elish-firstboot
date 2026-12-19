@@ -1,5 +1,5 @@
 #!/bin/sh
-# First-boot provisioning: default shell, dir ownership for tmpfiles copies.
+# First-boot provisioning: default shell, dotfiles, and home ownership.
 set -u
 
 # fish as login shell for user
@@ -7,11 +7,32 @@ if command -v fish >/dev/null 2>&1; then
     usermod -s /usr/bin/fish user 2>/dev/null || true
 fi
 
-# make sure tmpfiles-copied dotfiles are owned by user (C sets mode but
-# ownership comes from the source tree owner = root; fix to 1000:1000)
-chown -R user:user /home/user/.config/kitty /home/user/.config/fish \
-    /home/user/.config/starship.toml /home/user/.config/mimeapps.list 2>/dev/null || true
-chgrp -R users /home/user/.config/kitty /home/user/.config/fish 2>/dev/null || true
+# Deploy elish terminal dotfiles with correct ownership. Copy only when
+# missing (or for always-managed files), so user edits survive reboots.
+SRC=/usr/share/elish/dotfiles
+CFG=/home/user/.config
+install -d -o user -g users -m 0755 \
+    "$CFG" "$CFG/kitty" "$CFG/fish" "$CFG/fish/functions"
+
+deploy() {
+    src="$1"; dst="$2"; always="${3:-0}"
+    [ -f "$src" ] || return 0
+    if [ "$always" = 1 ] || [ ! -e "$dst" ]; then
+        install -o user -g users -m 0644 "$src" "$dst"
+    fi
+}
+
+deploy "$SRC/kitty/kitty.conf"       "$CFG/kitty/kitty.conf"
+deploy "$SRC/kitty/dank-tabs.conf"   "$CFG/kitty/dank-tabs.conf"
+deploy "$SRC/kitty/dank-theme.conf"  "$CFG/kitty/dank-theme.conf"
+deploy "$SRC/fish/config.fish"       "$CFG/fish/config.fish"
+deploy "$SRC/fish/functions/apt.fish" "$CFG/fish/functions/apt.fish"
+deploy "$SRC/starship.toml"          "$CFG/starship.toml" 1
+deploy "$SRC/mimeapps.list"          "$CFG/mimeapps.list" 1
+
+# Ensure the whole config tree (including pre-existing dirs created by older
+# images/tmpfiles) belongs to the desktop user.
+chown -R user:users "$CFG" 2>/dev/null || true
 
 mkdir -p /var/lib/elish-firstboot-done
 touch /var/lib/elish-firstboot-done

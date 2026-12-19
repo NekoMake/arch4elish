@@ -5,6 +5,20 @@
 > 设备连接: USB 网络共享 `user@172.16.42.1`，sudo 密码 `<device-sudo-password>`（fish 是默认 shell，ssh 跑命令要 `bash -s`）。
 
 
+## 2026-12-19：左右声道/TDM slot 映射修复（代码已改，待上机验证）
+
+- 根因 1：旧 0001 的 `sm8250_amp_addr()` 解析 `cs35l41.1-0040` 时取 `-0040` 的后两位 `00`，全部返回 `0x00`，于是回退为按 DAI 顺序 `j < 4` 分组；这解释了 7.2.0-7 上 bus1 RX1 slot 全为 1、bus3 全为 0。
+- 根因 2：CPU TDM `tdm_slot_offset={0,4,8,...}` 把 ch1 映射到 slot4，但 `rx_mask=0x03` 只启用 slot0/1，导致 slot4 实际无数据，只有 slot0（左声道）被送到功放。
+- 修复：0001 改为按 `codec_dai->component->name_prefix[1]` 判断左右（`L` → `left_slot=0`，否则 `right_slot=1`），删除 I2C 地址解析；CPU slot 偏移改为 `{0,1,2,3,4,5,6,7}` 与 `rx_mask=0x03` 对齐。0010 重新生成并保持 PLL 配置逻辑；PKGBUILD pkgrel=9。
+- 预期 `SP_FRAME_RX_SLOT (0x4820)` 低字节：bus1 0x40/0x42=1、0x41/0x43=0；bus3 0x40/0x43=1、0x41/0x42=0。若实际左右相反，可 `modprobe snd_soc_sm8250 left_slot=1 right_slot=0` 验证。
+- 已用 aarch64 交叉编译验证 `sound/soc/qcom/sm8250.o` 通过；已通过 kupferbootstrap 构建 `linux-sm8250 7.2.0-9`（主包 SHA-256 `5c0ccb2b…8d398d`，headers `cac0ed4e…11c8e8d`），产物已放入 `artifacts/`，模块参数确认包含新的 left/right slot 逻辑。尚未上机安装和听音验证。
+
+## 2026-12-19 修正：TDM slot 偏移恢复为 `{0,4,8,12,16,20,24,28}`
+
+- 上一条把 CPU `tdm_slot_offset` 改成 `{0,1,2,3,4,5,6,7}` 是错误方向：DSP `ch_mapping` 按字节/4 字节槽宽解释偏移，`{0,1,...}` 导致 `0x100ef` / `DSP returned error[2]` / `AFE enable for port 0x9020 failed -22`。
+- 最终修复（0001 补丁）：保留 `tdm_slot_offset={0,4,8,12,16,20,24,28}`；功放左右声道仍按 `sound-name-prefix` 第二字符判断（`L` → `left_slot=0`，`R` → `right_slot=1`）。0010 补丁保持 PLL 配置逻辑。
+- 已构建并刷入 `linux-sm8250 7.2.0-10`：8 颗 CS35L41 的 `SP_FRAME_RX_SLOT` 实测为左侧 0、右侧 1，全部 `GLOBAL_PWR=1`，`aplay`/`pw-play` 返回 0。
+
 ## 正式包已安装并完成重启验证（2026-12-12 23:11，上海时间）
 
 - `linux-sm8250 7.2.0-3` 和配套 headers 已通过 PKGBUILD 构建，存放于仓库 `artifacts/`，同时登记到本地 Kupfer 的 aarch64/linux 包仓库。平板已安装主包，原 headers 未额外安装。

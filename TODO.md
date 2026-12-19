@@ -1,6 +1,15 @@
 # TODO — arch4elish
 
 > 更新: 2026-12-12 晚。设备运行中（B 槽 Linux，内核 7.2.0，Denial + GDM 51.2），ssh user@172.16.42.1。
+
+## 2026-12-19 收尾（内核 7.2.0-11，B 槽实测）
+
+- [x] **桌面 Denial 崩溃修复**：根因是 `/home/user/.config` 为 `root:root`，`deniald` 无法写 settings/shortcut 而 abort；`elish-firstboot` 改为直接 `install -o user -g users` 部署 dotfiles 并递归 chown `.config`，去掉 `elish-dotfiles.conf` 的 tmpfiles home 规则，加 `Before=display-manager.service`。实机验证 Denial 正常启动。
+- [x] **音频验证**：PipeWire/WirePlumber 正常出现 Speaker sink 与 Mic source；`pw-play` rc=0；8 颗 CS35L41 复核 `PLL=0x0670`、`GLOBAL_PWR=1`、左侧 `SP_FRAME_RX_SLOT=0`、右侧 `=1`。
+- [x] **指纹 polkit**：新增 `rootfs/etc/polkit-1/rules.d/50-elish-fprint.rules` 允许 user 操作 `net.reactivated.fprint.device.*`，`fprintd-enroll` 可进入 `enroll-stage-passed`。
+- [x] **rmtfs 修复（7.2.0-11）**：DTS 增加 `rmtfs@93000000`（`qcom,rmtfs-mem`、`client-id=1`、省略 `qcom,vmid`），rootfs drop-in 将 `rmtfs.service` 改为 `/usr/bin/rmtfs -r -P`。实机验证 `rmtfs.service` active、`/dev/qcom_rmtfs_mem1` 存在、`/proc/iomem` 保留区间在位、`systemctl --failed` 为空。
+- [x] **开机画面**：`elish-boot-splash-1.0-9` 包已构建（`Theme=elish-splash`、`DeviceScale=2`）；`nosplash` 镜像已验证不含 plymouth。
+- [x] **构建源**：aarch64 基础源从 USTC 切到清华 TUNA（`pkgbuilds/repos.yml`），避免 chroot pacstrap 的 TLS 随机失败。
 > 设备无 RTC，**每次开机时间会跳回 1972**，先 `sudo date -s "<UTC时间>"` 再动 pacman。
 > sudo 卡死时: `faillock --user user --reset`；ssh 一条命令只放一个 `sudo`。
 
@@ -104,7 +113,7 @@
 - [ ] **Snapshot portal 授权不可用**: portal 权限库写入后 x-d-p-gnome 仍拒 Camera.AccessCamera/OpenPipeWireRemote（Permission denied），portal 日志无原因。疑似非 flatpak 直启 app-id 判定问题。已卸 snapshot/cameractrls/pipewire-libcamera、清权限记录（可再试 flatpak 打包版或读 x-d-p-gnome 源码）
 - [x] **传感器正确姿势（重要）**（2026-12-12 全部完成并验证）: hexagonfs + hexagonrpcd + libssc + 补丁版 iio-sensor-proxy 全链路打通，自动旋转实测 OK。架构/编译要点/部署清单见 README.md「传感器 + 自动旋转」章节。振动马达已结案：本机没有物理振动马达；AW8697 不贴装，PM8150B haptics 控制器和 FF 接口存在不代表有马达，无需继续适配。Magma 的 elish-autorotate/elish-accel-status 未搬（Denial 有原生旋转，暂不需要）
 - [x] **iio-sensor-proxy 死循环上游修复跟踪**: 已被传感器栈解决——现在 proxy 有真实 SSC 传感器可读，不再空转。**注意: 之前 mask 过 proxy，重刷 rootfs 时确认 /etc/systemd/system 下无 mask 残留**（当前设备已 active）
-- [ ] **Denial 原生 iio-sensor-proxy 支持后删除 denial-iio-bridge**（denialwm/denial#391 backlog）: 上游合并 fallback 后，删 /usr/libexec/denial-iio-bridge + /usr/lib/systemd/system/denial-iio-bridge.service + /usr/share/dbus-1/system.d/org.steinerd.conf，disable 并清理 multi-user.target.wants 链接，rootfs 真相源同步删除（rootfs/usr/libexec/、rootfs/usr/share/dbus-1/system.d/、rootfs/usr/lib/systemd/system/、rootfs/etc/systemd/system/multi-user.target.wants/）
+- [x] **Denial 原生 iio-sensor-proxy 支持（2026-12-19 完成，denialwm/denial#391）**：设备升级到 denial 0.7.4-1 / denial-flutter-engine 1:0.7.4-1；上游提交 f1422a7 已原生支持 `net.hadess.SensorProxy` fallback。设备与 rootfs 已删除 denial-iio-bridge 脚本、service、D-Bus 策略及 multi-user.target.wants 链接；`flavour-denial` pkgrel=5 且约束 `'denial>=0.7.4'`。已确认 iio-sensor-proxy active、org.steinerd 无 owner、deniald 二进制含 SensorProxy/ClaimAccelerometer 路径；实际登录后的方向日志待桌面会话验证。
 - [x] **FPC 指纹**：本机已可正常录入和识别，Denial 桌面实测可用；Goodix 支持保留。
 - [ ] **Goodix 变体验收**：需在对应实机测试；两种硬件继续通过设备包/DT 互斥，不能同时绑定 GPIO23/125。
 - [ ] **指纹后续验收**：GDM 登录和灭屏唤醒未测。
@@ -127,15 +136,12 @@
 
 ### 系统杂项
 
-- [ ] **开机画面（Plymouth spinner，方案已选型未实施；持久化方案已定 2026-12-13）**: 刷屏根因 = cmdline 无 quiet。试装步骤见 `BOOT-SPLASH.md`（注意: 该文档步骤 2/固化 1 的 conf.d 路径写的是旧版 `/etc/mkinitcpio.conf.d/`，**以本条为准**，文档待改准）。要点: plymouth 在 ALARM extra 源有包、msm/nt36523 全 =y 内建（initramfs 可直接画）、gdm.service 自带 plymouth quit 联动。
-  **持久化四件套**（两棵 pkgbuilds 树: `arch4elish-build/pkgbuilds/` 是编辑源，`~/.cache/kupfer/pkgbuilds/` 是 kupferbootstrap 实际构建源，改完必须 cp 同步——已核实 linux/sm8250、flavour-denial 两边当前一致）:
-  1. `pkgbuilds/gnome_mobile/flavour-denial/PKGBUILD` depends 加 `plymouth`（pkgrel +1）
-  2. `rootfs/etc/kupfer/mkinitcpio.conf.d/45-plymouth.conf`（**必须在 /etc/kupfer/ 下、45 前缀排在 51-rootfs.conf 之前**）内容 = 基础段全量重定义 `HOOKS=(base firmwaresearchpath udev plymouth autodetect modconf block)`。机制: kupfer 的 50-mkinitcpio-overwrite.hook source /etc/kupfer/mkinitcpio.conf + conf.d/* 后整体重写 /etc/mkinitcpio.conf，随后 51-rootfs.conf 的 `HOOKS+=` 追加 rootfs 段 → 最终 HOOKS = 现有列表 + plymouth 插在 udev 后。不要放 /etc/mkinitcpio.conf.d/（那里只能 +=，plymouth 会掉到 fsck 后面）
-  3. `pkgbuilds/device/device-sm8250-xiaomi-elish/PKGBUILD` package_device() heredoc: 把现有 `deviceinfo_kernel_cmdline="cma=256M"` 行**原地扩展**为 `"cma=256M quiet splash vt.global_cursor_default=0"`（勿另起新行）
-  4. 主题固化: 设备上 `plymouth-set-default-theme -R spinner`，看它实际写的文件（预期 /etc/plymouth/plymouthd.conf）拷入 `rootfs/etc/plymouth/`
-  **设备侧坑（2026-12-13 实测）**: 设备 /etc/kupfer/deviceinfo 末行是损坏的 `x27deviceinfo_kernel_cmdline=cma=256Mx27`——引号转义被 shell 吃成字面 x27，eval 时变成给变量 `x27deviceinfo_kernel_cmdline` 赋值 → deviceinfo_kernel_cmdline 实际为空。实施时先删此行重写正确行。当前 /proc/cmdline 实测**无 cma=256M**（相机条目里"设备端已生效"存疑），重打 aboot.img 时顺带修复验证。
-  **镜像重刷生效链**: flavour 装 plymouth → deviceinfo 包带 cmdline → rootfs tar 解包两 conf → 50-overwrite hook 重写 mkinitcpio.conf → kernel 包 90-linux.hook `mkinitcpio -p linux` → 91-bootimg hook 重打 aboot.img 并刷 boot_b。设备侧只重刷 rootfs（不动 boot_b）时: #2/#4 随 tar 进来，手动 `mkinitcpio -P` + `update-bootimg`。
-  备选方案 B = 只加 `quiet loglevel=3` 零新包安静启动
+- [ ] **开机画面（Plymouth elish-splash，构建开关+本地包已实现 2026-12-18；2026-12-19 nosplash 镜像已构建并刷入验证，默认带 splash 待实机验证）**: `Theme=elish-splash`、`DeviceScale=2`，详见 `BOOT-SPLASH.md`。
+  - 构建参数: `kupferbootstrap image build`（default，带动画）/ `image build nosplash`（不带，仍 quiet 黑屏安静启动）。实现 = `~/.config/kupfer/kupferbootstrap.toml` 的 `profiles.default.pkgs_include=["elish-boot-splash"]` + `profiles.nosplash`（parent=default, pkgs_exclude 该包），已用 resolve_profile 验证。
+  - 新包 `pkgbuilds/device/elish-boot-splash/`（已同步到 `~/.cache/kupfer/pkgbuilds/`）: depends=(plymouth)；`45-plymouth.conf` → `/etc/kupfer/mkinitcpio.conf.d/`（HOOKS 基础段重定义插 plymouth 于 udev 后，51-rootfs.conf += 追加）；`plymouthd.conf`（Theme=spinner ShowDelay=0 DeviceScale=2）装到 /usr/share/ 并由 `.install` post_install 写 `/etc/plymouth/plymouthd.conf`（该文件属 plymouth 包且 backup，不能直接拥有否则 pacman 文件冲突）。
+  - elish device PKGBUILD（pkgrel=5）cmdline 已改为 `cma=256M quiet splash vt.global_cursor_default=0`（已同步 cache）。
+  - 设备侧待做: 装 plymouth + 部署 conf（或 pacman -U 构建出的 elish-boot-splash 包）→ mkinitcpio-overwrite + mkinitcpio -p linux + update-bootimg → 重启验证；已备份 aboot（主机 /tmp/opencode/elish-boot-splash/aboot-before-splash-20261218.img，设备 /boot/aboot.img.no-splash）。设备 2026-12-18 23:2x 起 USB 断连（主机无 USB gadget 网卡），恢复后继续。
+  - 主机 sudo 密码不是 123456（构建本地包需用户输入）；设备 sudo 仍是 123456。
 - [ ] **USB NAT 规则持久化**: 主机侧 docker 会刷 iptables FORWARD 链，每次连设备要重打 FORWARD + MASQUERADE（-o enp0s20f0u3 + -s 172.16.42.0/24 -o <wan>）；做一个 host 端脚本
 - [ ] **改 ssh/sudo 密码**: 正式部署前把设备 user 密码从 <device-sudo-password> 换掉
 - [ ] **备份更新**: ~/kupfer-backup-1205.tar.gz 已过时（不含 flavour-denial、新 PKGBUILD、rootfs/denial），重打一份
@@ -161,7 +167,8 @@
 - [x] 定位并临时验证 0010：显式配置 CS35L41 component PLL，8 颗 PUP 超时消失，用户反馈声音工作。
 - [x] PKGBUILD 接入 0010、pkgrel=3；详情及证据见 docs/HANDOFF-SPEAKER.md 和 diagnostics/speaker/。
 - [x] 持久安装修复：正式 linux-sm8250 7.2.0-3 已构建、安装、更新 boot_b 并重启验证；8 颗 PLL=0x670、GLOBAL_EN=1，PUP/Wake 错误均为 0。
-- [ ] 验证并修正左右声道/各功放 slot 映射（当前硬件读回按 bus 分组）。
+- [x] 2026-12-19 修复 0001/0010 声道映射（代码）：按 `name_prefix[1]` 区分左右（`L`→slot0，`R`→slot1），删除错误的 I2C 地址解析；CPU `tdm_slot_offset` 改为 `{0..7}` 与 `rx_mask=0x03` 对齐；aarch64 编译 `sm8250.o` 通过，PKGBUILD pkgrel=9；已构建 `linux-sm8250 7.2.0-9` 并同步 `artifacts/`。
+- [ ] 验证并修正左右声道/各功放 slot 映射（当前代码已修，待构建内核包上机读回 0x4820 并听音确认）。
 
 - [x] 扬声器停止播放阶段 POST_PMD Main AMP event failed=-110（0016 已处理，7.2.0-7 实测无错误；启动 PUP 问题更早已解决）。
   - 2026-12-18：0016 已在 INT_BOOST 关闭路径将 PDN_DONE 超时降为 warning 并视为成功（PUP/PLL 路径未改）；7.2.0-7 实机播放/停止验证通过：8 颗功放 PLL=0x00000670、GLOBAL_EN=1，停止后约 5 秒挂起时全部清零，dmesg 无 PUP/PDN/Main AMP/Wake/Disable handshake 日志，pw-play rc=0；实际出声与声道映射待听音确认。

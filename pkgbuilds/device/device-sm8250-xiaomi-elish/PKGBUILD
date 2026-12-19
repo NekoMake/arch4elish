@@ -9,7 +9,7 @@ pkgname=(
     device-sm8250-xiaomi-elish-csot-fpc
 )
 pkgver=0.1
-pkgrel=4
+pkgrel=6
 _arches=specific
 arch=(aarch64)
 license=(MIT)
@@ -33,6 +33,9 @@ package_device-sm8250-xiaomi-elish-common() {
         device-sm8250-common
         firmware-sm8250-xiaomi-elish
         meta-qbootctl
+        fprintd
+        libfprint-goodixqsee
+        qsee-supplicant
     )
     install -Dm644 "$srcdir"/xiaomi-elish.conf "$pkgdir"/etc/kupfer/mkinitcpio.conf.d/xiaomi-elish.conf
     install -Dm644 "$srcdir"/machine-info "$pkgdir"/etc/machine-info
@@ -61,7 +64,7 @@ package_device() {
     cat >>"$srcdir"/deviceinfo_ <<EOF
 
 deviceinfo_partitions_data="/dev/sda35"
-deviceinfo_kernel_cmdline="cma=256M"
+deviceinfo_kernel_cmdline="cma=256M quiet splash vt.global_cursor_default=0"
 EOF
     install -Dm644 "$srcdir"/deviceinfo_ "$pkgdir"/etc/kupfer/deviceinfo
 }

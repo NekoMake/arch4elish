@@ -1,0 +1,17 @@
+--- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
+@@ -215,6 +215,14 @@
+ 			no-map;
+ 		};
+ 
++		rmtfs_mem: rmtfs@93000000 {
++			compatible = "qcom,rmtfs-mem";
++			reg = <0x0 0x93000000 0x0 0x200000>;
++			no-map;
++			qcom,client-id = <1>;
++			/* qcom,vmid omitted: sm8250 TZ rejects MP_ASSIGN for MSS_MSA (-EINVAL) */
++		};
++
+ 		ramoops@b0000000 {
+ 			compatible = "ramoops";
+ 			reg = <0x0 0xb0000000 0x0 0x400000>;

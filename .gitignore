@@ -5,6 +5,7 @@ diagnostics/
 *.pkg.tar.xz
 *.img
 *.tar.gz
+!pkgbuilds/device/elish-boot-splash/elish-splash-theme.tar.gz
 
 # === Device-extracted blobs & big fonts ===
 # Users fetch these themselves, see README "获取设备私有文件"

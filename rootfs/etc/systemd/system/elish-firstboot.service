@@ -1,6 +1,7 @@
 [Unit]
-Description=Set fish as default shell for user (first boot)
-ConditionPathExists=!/var/lib/elish-firstboot-done
+Description=Set fish as default shell and deploy user dotfiles (first boot)
+After=local-fs.target
+Before=systemd-user-sessions.service display-manager.service
 
 [Service]
 Type=oneshot
