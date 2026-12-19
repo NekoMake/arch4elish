@@ -1,7 +1,8 @@
 # 开机画面（Plymouth elish-splash，构建参数可选）
 
-> 2026-12-19 状态：`nosplash` 镜像已刷入 B 槽运行验证；默认带 splash 镜像已
-> 重新构建并验证体积（initramfs 18.1MB / aboot 31.6MB），尚未在实机刷入验证。
+> 2026-12-19 状态：`nosplash` 与默认带 splash 镜像均已刷入 B 槽并成功启动。
+> 默认 splash 镜像体积验证：initramfs 18.1MB / aboot 31.6MB，设备 `/boot` 占用
+> 62M/85M（77%）；`plymouthd` 正常启动并在 GDM 前退出，系统服务全部正常。
 > 方案：默认构建带开机动画；`kupferbootstrap image build nosplash` 不带。
 
 ## 构建参数（profile 继承，无需改 kupferbootstrap 源码）
@@ -74,8 +75,10 @@ kupferbootstrap image build nosplash
   `aboot.img` **31,625,216 B**、`Image.gz` 13,369,985 B；对比 `nosplash` 基线
   `initramfs` 15,200,800 B / `aboot` 28,766,208 B。设备 `/boot`（85MB）可正常容纳。
 - 当前主缓存镜像为默认 splash 构建（已注入 rootfs overlay v3，`root.img` 已同步进
-  `full.img`）；设备仍运行 `nosplash` 7.2.0-11，splash 实机待验证。
-  旧 nosplash 镜像备份在 `~/.cache/kupfer/images/backup-20261219-7.2.0-11-nosplash/`。
+  `full.img`）；已刷入设备 B 槽（`boot_b`、`esp`、`linux`，`erase dtbo_b`），启动后
+  `/boot` 62M/85M、`plymouth` 26.134.222-3 + `elish-boot-splash` 1.0-10 在位、
+  `plymouthd` 正常启动/退出，`systemctl --failed` 为空。旧 nosplash 镜像备份在
+  `~/.cache/kupfer/images/backup-20261219-7.2.0-11-nosplash/`。
 
 ## 关键事实备忘
 
