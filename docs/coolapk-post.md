@@ -43,9 +43,9 @@
 - `flavour-denial` 加入 `libcamera` / `libcamera-tools`，新镜像自带相机命令行工具
 
 【怎么获取 / 安装】
-项目地址：https://github.com/NekoMake/arch4elish
+项目地址：https://github.com/minecraft1024a/arch4elish
+镜像发布：https://github.com/minecraft1024a/arch4elish/releases/tag/v2026.12.20
 完整构建、刷机与双系统切换教程：仓库内 `docs/build-and-flash.md`
-镜像下载：[发布前补充链接]
 
 注意事项：
 - 需要已解锁 Bootloader，并已分好 `linux` / `esp` 分区；刷机只动 B 槽，不要动 Android 的 `userdata`、`super`、`modem`、`persist` 等分区
@@ -57,7 +57,7 @@
 目前最需要的是 **BOE 屏幕** 和 **Goodix 指纹** 版本的实机测试结果；另外挂起、麦克风、相机 3A 也欢迎一起修。有问题或建议欢迎来 GitHub 提 Issue / PR，觉得有帮助点个 Star 就是最大的鼓励。
 
 【致谢】
-kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453 的设备经验，以及所有上游开源项目。
+kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453/xiaomi-mipad5pro-archlinuxarm（https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm）的设备经验，以及所有上游开源项目。
 
 ## 话题
 
@@ -65,7 +65,7 @@ kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-su
 
 ## 发布前检查
 
-- [ ] 补充镜像下载链接（网盘 / GitHub Release / 群文件）
+- [x] 补充镜像下载链接（GitHub Release）
 - [ ] 上传 3–5 张实机截图：Denial 桌面、充电控制界面、开机 Logo、终端/系统信息、相机 RAW 样张
 - [ ] 确认最新镜像已包含 `linux-sm8250 7.2.0-15`、`elish-boot-splash 1.0-12`、`flavour-denial 1.0-7`
-- [ ] 如镜像尚未公开，先把「镜像下载」改为「镜像构建方法见仓库文档」
+- [ ] Release 资源上传完成后确认链接可访问
