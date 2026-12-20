@@ -4,7 +4,7 @@ _nodeps=true
 pkgname=flavour-denial
 pkgdesc="Kupfer flavour: Denial desktop with stock GDM (elish)"
 pkgver=1.0
-pkgrel=6
+pkgrel=7
 _arches=all
 arch=(
     x86_64
@@ -32,6 +32,8 @@ depends=(
     noto-fonts-cjk
     noto-fonts-emoji
     ttf-dejavu
+    libcamera
+    libcamera-tools
 )
 source=(
     gnome-mobile.lst
