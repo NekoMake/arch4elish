@@ -1,6 +1,6 @@
 # 酷安发布稿：arch4elish
 
-> 说明：下方「标题」「正文」「话题」可直接复制到酷安。发布前请补充镜像下载链接与实机截图。
+> 说明：下方「标题」「正文」「话题」可直接复制到酷安。Release 已发布，发布前可自行补 3–5 张实机截图。
 
 ## 标题
 
@@ -47,21 +47,41 @@
 镜像发布（rootfs + 启动镜像）：https://github.com/NekoMake/arch4elish/releases/tag/v2026.12.20
 刷入教程（直接跳到刷机章节，跳过构建）：https://github.com/NekoMake/arch4elish/blob/main/docs/build-and-flash.md#flash
 
-下载和刷入前请先跳到仓库的刷机教程（直接进入「刷机（双系统，不破坏 Android）」章节，不需要看前面的构建部分），再按教程到 Releases 页面下载 rootfs 镜像和 boot 启动镜像。
+本次 Release 是 **CSOT 屏幕 + FPC 指纹** 变体（`csot-fpc`），包含：
+- rootfs 镜像（zstd 分卷）：`sm8250-xiaomi-elish-csot-fpc-denial-root.img.zst.part-00`、`.part-01`
+- 启动镜像：`sm8250-xiaomi-elish-csot-fpc-denial-boot.img`
+- `SHA256SUMS`
 
-刷机方式：解压出 `root.img`、取出 `boot.img` 里的 `aboot.img` 后直接 fastboot 刷入即可：`fastboot erase dtbo_b` → `fastboot flash boot_b aboot.img` → `fastboot flash esp boot.img` → `fastboot flash linux root.img` → `fastboot set_active b`。首次安装的分区教程（在 recovery 缩小 `userdata`、创建 `esp` 和 `linux`）也写在刷机章节里。注意：双系统请使用 rootfs + boot 镜像，不要刷整盘 `full.img`（单系统用途）。
+下载后合并解压并校验：
+```sh
+cat sm8250-xiaomi-elish-csot-fpc-denial-root.img.zst.part-* | zstd -d > sm8250-xiaomi-elish-csot-fpc-denial-root.img
+sha256sum -c SHA256SUMS
+```
+
+刷机方式：解压出 `root.img`、取出 `boot.img` 里的 `aboot.img` 后直接 fastboot 刷入即可：
+```sh
+debugfs -R 'dump /aboot.img /tmp/aboot.img' sm8250-xiaomi-elish-csot-fpc-denial-boot.img
+fastboot erase dtbo_b
+fastboot flash boot_b /tmp/aboot.img
+fastboot flash esp sm8250-xiaomi-elish-csot-fpc-denial-boot.img
+fastboot flash linux sm8250-xiaomi-elish-csot-fpc-denial-root.img
+fastboot set_active b
+fastboot reboot
+```
+首次安装的分区教程（在 recovery 缩小 `userdata`、创建 `esp` 和 `linux`）也写在刷机章节里。注意：双系统请使用 rootfs + boot 镜像，不要刷整盘 `full.img`（单系统用途，会清空 Android）。
 
 注意事项：
 - 需要已解锁 Bootloader；未分区设备按刷机章节的 recovery 分区教程创建 `esp` / `linux`（会清空 Android 数据，先备份）；刷机只动 B 槽，不要动 Android 的 `userdata`、`super`、`modem`、`persist` 等分区
-- 需要一台 Linux 构建主机（Docker + kupferbootstrap），或者使用构建好的镜像
+- 直接用现成镜像不需要自己构建；想自行构建（或需要 BOE / Goodix 变体）再准备 Linux 主机（Docker + kupferbootstrap），教程见仓库文档
 - 指纹 TA、hexagonfs 固件、JetBrains Maple Mono 字体等设备私有文件不随仓库分发，需用 `tools/pull-android-files.sh` 从自己的 Android 槽提取
 - 刷机有风险，请先备份；所有操作后果自负
 
 【求测试】
-目前最需要的是 **BOE 屏幕** 和 **Goodix 指纹** 版本的实机测试结果；另外挂起、麦克风、相机 3A 也欢迎一起修。有问题或建议欢迎来 GitHub 提 Issue / PR，觉得有帮助点个 Star 就是最大的鼓励。
+目前最需要的是 **BOE 屏幕** 和 **Goodix 指纹** 版本的实机测试结果（这两个变体目前需要自行构建）；另外挂起、麦克风、相机 3A 也欢迎一起修。有问题或建议欢迎来 GitHub 提 Issue / PR，觉得有帮助点个 Star 就是最大的鼓励。
 
 【致谢】
-kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453/xiaomi-mipad5pro-archlinuxarm（https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm）的设备经验，以及所有上游开源项目。
+本项目由 Kimi K3、DeepSeek V4.1F、GLM 5.3 Flash / 5.4、GPT 6.1 Sol 和作者本人共同完成。
+同时感谢 kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453/xiaomi-mipad5pro-archlinuxarm（https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm）的设备经验，以及所有上游开源项目。
 
 ## 话题
 
@@ -70,6 +90,6 @@ kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-su
 ## 发布前检查
 
 - [x] 补充镜像下载链接（GitHub Release）
+- [x] 确认最新镜像已包含 `linux-sm8250 7.2.0-15`、`elish-boot-splash 1.0-12`、`flavour-denial 1.0-7`
+- [x] Release 资源上传完成并确认链接可访问
 - [ ] 上传 3–5 张实机截图：Denial 桌面、充电控制界面、开机 Logo、终端/系统信息、相机 RAW 样张
-- [ ] 确认最新镜像已包含 `linux-sm8250 7.2.0-15`、`elish-boot-splash 1.0-12`、`flavour-denial 1.0-7`
-- [ ] Release 资源上传完成后确认链接可访问
