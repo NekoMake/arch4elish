@@ -22,6 +22,16 @@ deploy() {
     fi
 }
 
+# Seed Denial's settings.json once with safe defaults (powerButtonAction=
+# blankDisplays, rotationLock, 24h clock, ...). Never overwrite user changes.
+install -d -o user -g users -m 0700 "$CFG/denial"
+if [ -f /usr/share/kupfer-firstboot/denial-settings.json ] && \
+   [ ! -e "$CFG/denial/settings.json" ]; then
+    install -o user -g users -m 0600 \
+        /usr/share/kupfer-firstboot/denial-settings.json \
+        "$CFG/denial/settings.json"
+fi
+
 deploy "$SRC/kitty/kitty.conf"       "$CFG/kitty/kitty.conf"
 deploy "$SRC/kitty/dank-tabs.conf"   "$CFG/kitty/dank-tabs.conf"
 deploy "$SRC/kitty/dank-theme.conf"  "$CFG/kitty/dank-theme.conf"
