@@ -52,7 +52,7 @@
 刷机方式：解压出 `root.img`、取出 `boot.img` 里的 `aboot.img` 后直接 fastboot 刷入即可：`fastboot erase dtbo_b` → `fastboot flash boot_b aboot.img` → `fastboot flash esp boot.img` → `fastboot flash linux root.img` → `fastboot set_active b`。首次安装的分区教程（在 recovery 缩小 `userdata`、创建 `esp` 和 `linux`）也写在刷机章节里。注意：双系统请使用 rootfs + boot 镜像，不要刷整盘 `full.img`（单系统用途）。
 
 注意事项：
-- 需要已解锁 Bootloader，并已分好 `linux` / `esp` 分区；刷机只动 B 槽，不要动 Android 的 `userdata`、`super`、`modem`、`persist` 等分区
+- 需要已解锁 Bootloader；未分区设备按刷机章节的 recovery 分区教程创建 `esp` / `linux`（会清空 Android 数据，先备份）；刷机只动 B 槽，不要动 Android 的 `userdata`、`super`、`modem`、`persist` 等分区
 - 需要一台 Linux 构建主机（Docker + kupferbootstrap），或者使用构建好的镜像
 - 指纹 TA、hexagonfs 固件、JetBrains Maple Mono 字体等设备私有文件不随仓库分发，需用 `tools/pull-android-files.sh` 从自己的 Android 槽提取
 - 刷机有风险，请先备份；所有操作后果自负
