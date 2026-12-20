@@ -1,0 +1,71 @@
+# 酷安发布稿：arch4elish
+
+> 说明：下方「标题」「正文」「话题」可直接复制到酷安。发布前请补充镜像下载链接与实机截图。
+
+## 标题
+
+小米平板 5 Pro 12.4 双系统：Arch Linux ARM + Denial 桌面，硬件基本全通
+
+## 正文
+
+给小米平板 5 Pro 12.4（elish）做了一个 Android + Arch Linux ARM 双系统方案：**A 槽保留原厂 Android，B 槽运行 Arch Linux ARM + Denial 桌面**，不破坏 Android 分区。项目叫 **arch4elish**，基于 kupferbootstrap 构建，已经在本机实机跑通。
+
+【设备与桌面】
+- 机型：Xiaomi Pad 5 Pro 12.4（elish，骁龙 870 / sm8250）
+- 屏幕：CSOT / BOE 两种面板都支持（CSOT 已实机验证）
+- 内核：postmarketOS sm8250 fork，Linux 7.2
+- 桌面：GDM 51.2 + Denial（Wayland / Flutter，Vulkan 由 freedreno 硬件渲染）
+- 终端：kitty + fish，配好 starship / zoxide / eza / bat，默认中文字体与 emoji 字体齐全
+
+【已经能用的硬件】
+- 显示与触控：120Hz 屏幕、背光调节、触摸与手写笔
+- 自动旋转：SLPI DSP → hexagonrpcd → libssc → iio-sensor-proxy → Denial 全链路打通，加速度计/光线/罗盘都有数据
+- 音频：8 颗 CS35L41 功放出声正常，带动态压缩/限幅与 0–100% 分段音量曲线；内置麦克风采集仍有问题（见下）
+- WiFi / 蓝牙：修复了 MAC 全零问题，开机自动恢复，可正常扫描和连接
+- 指纹：FPC（Truly 模组）可在 Denial 桌面录入和识别；Goodix 变体保留支持，等待对应实机验收
+- 充电：SMB5 主充 + SC8551 双电荷泵 + 双 BQ27Z561 电量计聚合；配套新的充电控制后端与 GTK 图形界面，支持暂停充电、50/80/90% 上限和旁路控制
+- 相机：libcamera 可抓双摄 RAW（OV13B10 / OV8856），但还没有 3A，室内噪点较大
+- 开机画面：Plymouth 小米 Logo 动画启动；这次修好了构建时 splash 配置不生效导致 Logo 丢失的问题
+- 其他：无 RTC 自动恢复/保存时间、rmtfs / pd-mapper / qrtr / hexagonrpcd 全部正常
+
+【目前还不完美的地方】
+- 睡眠/挂起：插 USB 时 dwc3 会触发 SMMU fault 导致假醒黑屏，所以电源键目前设置为「只熄屏不挂起」；万一黑屏可 SSH 执行 `systemctl restart gdm` 拉回面板
+- 内置麦克风：采集是满幅噪声，还在查 UCM 采集路由
+- 相机：没有自动曝光/增益（3A），Snapshot 门户授权也不可用
+- 震动：本机型没有贴装物理震动马达，软件链路验证过但无振感是正常现象
+- Goodix 指纹版本和 GDM 指纹登录还没有在对应实机上验收
+
+【这次更新的内容】
+- 把上游 7.3.8 的充电栈移植到 7.2 内核：充电驱动基座、SC8551 双泵与 PPS/旁路、双 BQ27Z561 聚合、合并后的 SMB2/SMB5 驱动，以及充电安全/控制 debugfs 补丁
+- 移除旧的 `elish-fastcharge`，换成 `elish-charge-control` 后端 + D-Bus 服务 + GTK 图形界面，保留桌面图标
+- 首次开机自动写入 Denial 安全默认设置（电源键只熄屏、锁定旋转等），重刷系统不会丢
+- 修复 Plymouth splash 配置在 pacstrap 早期写入失败的问题，小米 Logo 开机动画恢复正常
+- `flavour-denial` 加入 `libcamera` / `libcamera-tools`，新镜像自带相机命令行工具
+
+【怎么获取 / 安装】
+项目地址：https://github.com/NekoMake/arch4elish
+完整构建、刷机与双系统切换教程：仓库内 `docs/build-and-flash.md`
+镜像下载：[发布前补充链接]
+
+注意事项：
+- 需要已解锁 Bootloader，并已分好 `linux` / `esp` 分区；刷机只动 B 槽，不要动 Android 的 `userdata`、`super`、`modem`、`persist` 等分区
+- 需要一台 Linux 构建主机（Docker + kupferbootstrap），或者使用构建好的镜像
+- 指纹 TA、hexagonfs 固件、JetBrains Maple Mono 字体等设备私有文件不随仓库分发，需用 `tools/pull-android-files.sh` 从自己的 Android 槽提取
+- 刷机有风险，请先备份；所有操作后果自负
+
+【求测试】
+目前最需要的是 **BOE 屏幕** 和 **Goodix 指纹** 版本的实机测试结果；另外挂起、麦克风、相机 3A 也欢迎一起修。有问题或建议欢迎来 GitHub 提 Issue / PR，觉得有帮助点个 Star 就是最大的鼓励。
+
+【致谢】
+kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453 的设备经验，以及所有上游开源项目。
+
+## 话题
+
+#小米平板5Pro #小米平板5Pro12点4 #ArchLinux #Linux #刷机 #双系统 #Denial #开源
+
+## 发布前检查
+
+- [ ] 补充镜像下载链接（网盘 / GitHub Release / 群文件）
+- [ ] 上传 3–5 张实机截图：Denial 桌面、充电控制界面、开机 Logo、终端/系统信息、相机 RAW 样张
+- [ ] 确认最新镜像已包含 `linux-sm8250 7.2.0-15`、`elish-boot-splash 1.0-12`、`flavour-denial 1.0-7`
+- [ ] 如镜像尚未公开，先把「镜像下载」改为「镜像构建方法见仓库文档」
