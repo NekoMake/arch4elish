@@ -3,7 +3,10 @@ _kernelname=sm8250
 pkgbase="linux-$_kernelname"
 _desc="Qualcomm SM8250 kernel"
 pkgver=7.2.0
-pkgrel=13
+pkgrel=14
+# 追加到内核版本号（uname -r）的元数据前缀，格式：
+# <prefix>-<编译机短主机名>-<UTC 日期>，例如 7.2.0-NekoMake-ysarch-20261220
+_localversion_prefix="-NekoMake"
 _arches=specific
 arch=(aarch64)
 license=(GPL2)
@@ -120,6 +123,16 @@ prepare() {
 
     cp "$srcdir"/pmos-sm8250-fork.config .config
     cat ../extra_config >>.config
+    # 给内核版本号加构建元数据后缀（如 7.2.0-NekoMake-ysarch-20261220）。
+    # 注意 Linux 的 UTS_RELEASE 上限是 64 字节：主机名只取短名并截断到
+    # 16 字符、只保留 [A-Za-z0-9_-]，总长度固定可控；超限时内核构建会直接报错。
+    # 关闭 LOCALVERSION_AUTO 避免源码树含 .git 时再追加 +/commit。
+    local _build_host
+    _build_host="$(uname -n | cut -d. -f1 | tr -cd 'A-Za-z0-9_-' | cut -c1-16)"
+    [ -n "${_build_host}" ] || _build_host="unknown"
+    local _localversion="${_localversion_prefix}-${_build_host}-$(date -u +%Y%m%d)"
+    scripts/config --set-str LOCALVERSION "${_localversion}"
+    scripts/config --disable LOCALVERSION_AUTO
     make olddefconfig
 
     # don't run depmod on "make install". We'll do this ourselves in packaging
