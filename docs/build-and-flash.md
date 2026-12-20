@@ -311,6 +311,8 @@ sudo dd if="$ROOT_IMG" of="$FULL_IMG" bs=1M seek=100 conv=notrunc status=progres
 - 也可以用 `sudo -E env "PATH=$PATH" kupferbootstrap image inspect -s` 进入镜像 chroot 手动检查，但注入仍以上面的 loop 挂载最直接。
 - 仅做快速迭代时，也可以只把 `rootfs/` 打成 tar 推到设备、在 recovery/挂载后的 `linux` 分区里解包（见刷机一节）；但正式从零构建请走主机注入。
 
+<a id="flash"></a>
+
 ## 刷机（双系统，不破坏 Android）
 
 > **内核增量更新捷径（2026-12-12 实测）**：把 `linux-sm8250-*-aarch64.pkg.tar.xz` 推到设备
