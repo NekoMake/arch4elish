@@ -37,7 +37,7 @@ repos:
       SigLevel: Never
 base_distros:
   x86_64:
-    remote_url: https://geo.mirror.pkgbuild.com/$repo/os/$arch
+    remote_url: https://mirrors.tuna.tsinghua.edu.cn/archlinux/$repo/os/$arch
     repos:
       core: {}
       extra: {}
