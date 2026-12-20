@@ -1,7 +1,7 @@
 # libpulse: elish piecewise volume mapping
 
 Local rebuild of Arch Linux ARM `libpulse 17.0+r134+g77d25a1e6-2` as
-`17.0+r134+g77d25a1e6-4`.
+`17.0+r134+g77d25a1e6-5`.
 
 `libpulse` performs client-side conversions between `pa_volume_t`, linear
 amplitude and decibels (`pa_sw_volume_from_linear()`, `pa_sw_volume_to_linear()`,
@@ -32,5 +32,8 @@ stays compatible.
 The official `libpulse-17.0+r134+g77d25a1e6-2-aarch64.pkg.tar.xz` is used only
 as a base archive so the new package keeps the exact same file list; its
 `libpulse.so.0.24.3` and `libpulsecommon-17.0.so` are replaced with the rebuilt
-libraries. The upstream tarball and base archive are local build inputs excluded
-from Git.
+libraries. The rebuilt libraries are staged with `meson install` so their ELF
+RUNPATH is rewritten from the build-tree placeholder to `/usr/lib/pulseaudio`;
+copying them straight from the build tree leaves `libpulse.so.0` unable to
+find `libpulsecommon-17.0.so` for `dlopen()` clients such as `deniald`. The
+upstream tarball and base archive are local build inputs excluded from Git.

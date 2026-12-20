@@ -10,7 +10,7 @@
 _mode=host
 pkgname=libpulse
 pkgver=17.0+r134+g77d25a1e6
-pkgrel=4
+pkgrel=5
 pkgdesc="A featureful, general-purpose sound server (client library, elish quadratic volume scale)"
 url="https://www.freedesktop.org/wiki/Software/PulseAudio/"
 arch=(aarch64)
@@ -99,10 +99,32 @@ build() {
         -D bashcompletiondir=no \
         -D zshcompletiondir=no
 
-    ninja -C build src/pulse/libpulse.so.0.24.3 src/libpulsecommon-17.0.so
+    # Build every runtime install target so `meson install --tags runtime`
+    # can run in package(). Meson only rewrites the build-tree RUNPATH
+    # ($ORIGIN/..:XXXXXXXXX) to install_rpath (/usr/lib/pulseaudio) during
+    # installation; copying directly from the build tree leaves libpulse
+    # unable to dlopen its libpulsecommon-17.0.so.
+    ninja -C build \
+        src/libpulsecommon-17.0.so \
+        src/pulse/libpulse.so.0.24.3 \
+        src/pulse/libpulse-simple.so.0.1.1 \
+        src/pulse/libpulse-mainloop-glib.so.0.0.6 \
+        src/utils/pacat \
+        src/utils/pactl \
+        src/utils/pax11publish \
+        src/utils/libpulsedsp.so \
+        src/utils/padsp
 }
 
 package() {
+    # Stage the runtime install so Meson fixes the ELF RUNPATH, then take the
+    # two rebuilt libraries from the staging tree.
+    rm -rf "$srcdir/install"
+    DESTDIR="$srcdir/install" meson install \
+        -C "$srcdir/$_upstream_dir/build" \
+        --no-rebuild \
+        --tags runtime
+
     tar -xf "$srcdir/libpulse-$pkgver-2-base.pkg" \
         -C "$pkgdir" \
         --exclude='.PKGINFO' \
@@ -111,10 +133,10 @@ package() {
         --exclude='.INSTALL'
 
     install -Dm755 \
-        "$srcdir/$_upstream_dir/build/src/pulse/libpulse.so.0.24.3" \
+        "$srcdir/install/usr/lib/libpulse.so.0.24.3" \
         "$pkgdir/usr/lib/libpulse.so.0.24.3"
 
     install -Dm755 \
-        "$srcdir/$_upstream_dir/build/src/libpulsecommon-17.0.so" \
+        "$srcdir/install/usr/lib/pulseaudio/libpulsecommon-17.0.so" \
         "$pkgdir/usr/lib/pulseaudio/libpulsecommon-17.0.so"
 }

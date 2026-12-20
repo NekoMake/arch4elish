@@ -5,7 +5,7 @@
 > 设备连接: USB 网络共享 `user@172.16.42.1`，sudo 密码 `<device-sudo-password>`（fish 是默认 shell，ssh 跑命令要 `bash -s`）。
 
 
-> **最终状态（2026-12-20）**：本交接文档记录的是 2026-12-12～19 的无声/PLL/声道映射排查历史。后续已完成：内核 `linux-sm8250 7.2.0-13`（`0018`/`0019` 修复 FE/BE 位宽与 `S32_LE` MSB-24 对齐）、Linux 侧 LADSPA 压缩/限幅插件与默认 `PLAYBACK_DIGITAL_VOLUME = 800`（`device-sm8250-common 0.1-14`）、`pipewire-pulse 1:1.6.12-4` / `wireplumber 0.5.21-3` / `libpulse 17.0+r134+g77d25a1e6-4` 分段音量映射。当前配置、10%–100% 实测、Android HAL 压缩排查与风险说明见 [speaker-volume-control.md](speaker-volume-control.md)、[speaker-compression-investigation.md](speaker-compression-investigation.md)、[speaker-low-volume-analysis.md](speaker-low-volume-analysis.md)。
+> **最终状态（2026-12-20）**：本交接文档记录的是 2026-12-12～19 的无声/PLL/声道映射排查历史。后续已完成：内核 `linux-sm8250 7.2.0-13`（`0018`/`0019` 修复 FE/BE 位宽与 `S32_LE` MSB-24 对齐）、Linux 侧 LADSPA 压缩/限幅插件与默认 `PLAYBACK_DIGITAL_VOLUME = 800`（`device-sm8250-common 0.1-14`）、`pipewire-pulse 1:1.6.12-4` / `wireplumber 0.5.21-3` / `libpulse 17.0+r134+g77d25a1e6-5` 分段音量映射（`-5` 修复重建库 RUNPATH，恢复桌面 Denial 的 `dlopen("libpulse.so.0")`）。当前配置、10%–100% 实测、Android HAL 压缩排查与风险说明见 [speaker-volume-control.md](speaker-volume-control.md)、[speaker-compression-investigation.md](speaker-compression-investigation.md)、[speaker-low-volume-analysis.md](speaker-low-volume-analysis.md)。
 
 ## 2026-12-19：左右声道/TDM slot 映射修复（代码已改，待上机验证）
 

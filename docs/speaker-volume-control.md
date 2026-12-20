@@ -80,9 +80,9 @@ PLAYBACK_DIGITAL_VOLUME = 800
 | --- | --- | --- |
 | `pipewire-pulse` | `1:1.6.12-4` | `libpipewire-module-protocol-pulse.so` 分段映射；`libpipewire-module-pulse-tunnel.so` 保持远端 cubic |
 | `wireplumber` | `0.5.21-3` | `libwireplumber-module-mixer-api.so` 分段映射 |
-| `libpulse` | `17.0+r134+g77d25a1e6-4` | `libpulse.so.0.24.3` / `libpulsecommon-17.0.so` 客户端分段映射，使 `pactl` 的百分比、dB、线性值一致 |
+| `libpulse` | `17.0+r134+g77d25a1e6-5` | `libpulse.so.0.24.3` / `libpulsecommon-17.0.so` 客户端分段映射，使 `pactl` 的百分比、dB、线性值一致；重建库经 `meson install` 重写 RUNPATH 为 `/usr/lib/pulseaudio`（修复 `deniald` 等 `dlopen("libpulse.so.0")` 客户端找不到 `libpulsecommon-17.0.so` 导致桌面不识别音频设备的问题） |
 
-这些包使用 `_mode=host` 在 aarch64 build chroot 中编译，并保留官方包完整文件列表与依赖元数据。构建输入中的上游源码包与官方基础包属于本地缓存，已在 `.gitignore` 中排除。
+这些包使用 `_mode=host` 在 aarch64 build chroot 中编译，并保留官方包完整文件列表与依赖元数据。构建输入中的上游源码包与官方基础包属于本地缓存，已在 `.gitignore` 中排除。`libpulse` 重建后不能直接从 Meson 构建目录拷贝库文件，否则会残留构建期 RUNPATH `$ORIGIN/..:XXXXXXXXX`；必须经 `meson install` 暂存后再打包。
 
 ## 日常调音量
 

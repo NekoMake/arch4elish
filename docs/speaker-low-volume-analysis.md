@@ -1,6 +1,6 @@
 # elish 扬声器排查与当前修复状态
 
-> **状态更新（2026-12-20）**：本文件保留低音量根因排查的历史过程与数据。后续结论：FE/BE 位宽与 S32_LE MSB-24 对齐问题已由内核 `0018`/`0019` 修复（`linux-sm8250 7.2.0-13`）；当前 Linux 侧通过 LADSPA 压缩/限幅插件与 `PLAYBACK_DIGITAL_VOLUME = 800` 控制高音量失真，并通过本地重打包 `pipewire-pulse 1:1.6.12-4`、`wireplumber 0.5.21-3`、`libpulse 17.0+r134+g77d25a1e6-4` 将百分比映射改为分段曲线。当前包为 `device-sm8250-common 0.1-14`。最新配置、10%–100% 实测与风险说明见 [speaker-volume-control.md](speaker-volume-control.md)，Android HAL 压缩排查与 Linux 山寨版方案见 [speaker-compression-investigation.md](speaker-compression-investigation.md)。下文提到的 `0.1-6`、`865/20` 等为当时历史状态。
+> **状态更新（2026-12-20）**：本文件保留低音量根因排查的历史过程与数据。后续结论：FE/BE 位宽与 S32_LE MSB-24 对齐问题已由内核 `0018`/`0019` 修复（`linux-sm8250 7.2.0-13`）；当前 Linux 侧通过 LADSPA 压缩/限幅插件与 `PLAYBACK_DIGITAL_VOLUME = 800` 控制高音量失真，并通过本地重打包 `pipewire-pulse 1:1.6.12-4`、`wireplumber 0.5.21-3`、`libpulse 17.0+r134+g77d25a1e6-5` 将百分比映射改为分段曲线。当前包为 `device-sm8250-common 0.1-14`。最新配置、10%–100% 实测与风险说明见 [speaker-volume-control.md](speaker-volume-control.md)，Android HAL 压缩排查与 Linux 山寨版方案见 [speaker-compression-investigation.md](speaker-compression-investigation.md)。下文提到的 `0.1-6`、`865/20` 等为当时历史状态。
 
 仓库和 rootfs 是配置来源，设备接收构建包。本报告记录的低音量排查阶段，最后构建版本为 `device-sm8250-common 0.1-6`；该阶段的安装和最终听音验证结论已被上述后续修复取代。
 

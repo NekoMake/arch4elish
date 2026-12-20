@@ -130,6 +130,7 @@ HAL 播放中 AFLinger dump 显示：
 4. **部署与验证（已完成）**
    - 本机 ctypes 直接加载 `.so` 验证插件逻辑：200 Hz 输入 0.1/0.2/0.4 时输出 RMS 分别约 `0.0707 / 0.1413 / 0.2171`，随输入增加明显压缩；`Makeup=+12 dB` 时峰值仍被 ceiling 限制在约 `0.8913`（`-1 dBFS`）；加入 5 ms lookahead 后确认峰值被限制在 `-2 dBFS`（约 `0.7943`）。
    - 实机 `device-sm8250-common 0.1-12`（lookahead 版插件与 `-15 dB/4:1/-2 dB` 参数）确认 `elish-speaker-compressor.so` 被 PipeWire 进程加载。
+   - `node.filter-graph.rules` 把 filter graph 作为 `audioconvert.filter-graph.0` 参数挂在真实 sink 节点自身，不会创建独立的 Filter 节点，因此 `wpctl status` 的 `Filters:` 为空是正常现象；WirePlumber debug 日志可见 `applying filter-graphs from rule ... on node: alsa_output.platform-sound.HiFi__Speaker__sink`，播放时 PipeWire 进程 `/proc/<pid>/maps` 可见 `/usr/lib/ladspa/elish-speaker-compressor.so`。
    - 实机播放《My Blue Sky Home》90 秒片段，硬件数字音量阶梯 `605 → 653 → 677 → 720 → 800`（Analog `20`）均无破音；`800/20` 经用户确认无破音，`815`（约 `-0.25 dB`）风险较高。默认值已从 `653` 提高到 `800`（`device-sm8250-common 0.1-14`）。
    - **注意**：不要在未隔离 D-Bus / ALSA 设备探测的情况下启动第二个 PipeWire/WirePlumber 实例；它会与主机实例争抢 `org.freedesktop.ReserveDevice1.Audio*` 和 ALSA 设备，导致主机 WirePlumber 重建 sink/路由并扰动主机音量。后续隔离测试需使用独立 D-Bus（如 `dbus-run-session`）并禁用 ALSA monitor。
 
@@ -138,7 +139,7 @@ HAL 播放中 AFLinger dump 显示：
 - 插件源码、WirePlumber 配置、`device-sm8250-common` 打包与校验脚本均已完成，并已部署到设备 Linux `_b`。
 - 当前默认硬件数字音量为 `800`（约 `-2.25 dB`），Analog `20`（约 `+20.5 dB`）；`815` 风险较高。
 - 已完成 10%–100% 每档实机录音对比（同一段音乐 + 200 Hz/1 kHz 稳态测试音）：输出单调递增，与分段映射曲线吻合；详细表格见 [speaker-volume-control.md](speaker-volume-control.md)。
-- 压缩/限幅插件与配置已随 `device-sm8250-common 0.1-14` 安装；低音量根因修复内核为 `linux-sm8250 7.2.0-13`；本地重打包音量映射包为 `pipewire-pulse 1:1.6.12-4`、`wireplumber 0.5.21-3`、`libpulse 17.0+r134+g77d25a1e6-4`。
+- 压缩/限幅插件与配置已随 `device-sm8250-common 0.1-14` 安装；低音量根因修复内核为 `linux-sm8250 7.2.0-13`；本地重打包音量映射包为 `pipewire-pulse 1:1.6.12-4`、`wireplumber 0.5.21-3`、`libpulse 17.0+r134+g77d25a1e6-5`（`-5` 修复重建库 RUNPATH，避免桌面 `deniald` dlopen 失败）。
 - 压缩器重启/播放注意事项：在 PipeWire 已打开 ALSA 设备时只重启 `elish-speaker` 可能不会重新执行 UCM `EnableSequence`，导致播放时数字音量为 0（无声）；用 `/usr/lib/elish-speaker status --card 0` 检查，必要时手动 `/usr/lib/elish-speaker arm --card 0`。停止播放后应确认 `disarm` 使八颗数字音量归 `0`。
 
 后续待办：
