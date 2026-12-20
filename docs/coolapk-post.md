@@ -47,7 +47,9 @@
 镜像发布（rootfs + 启动镜像）：https://github.com/NekoMake/arch4elish/releases/tag/v2026.12.20
 刷入教程（直接跳到刷机章节，跳过构建）：https://github.com/NekoMake/arch4elish/blob/main/docs/build-and-flash.md#flash
 
-下载和刷入前请先跳到仓库的刷机教程（直接进入「刷机（双系统，不破坏 Android）」章节，不需要看前面的构建部分），再按教程到 Releases 页面下载 rootfs 镜像和 boot 启动镜像。注意：双系统请使用 rootfs + boot 镜像按教程写入，不要刷整盘 `full.img`（那个是单系统用途）。
+下载和刷入前请先跳到仓库的刷机教程（直接进入「刷机（双系统，不破坏 Android）」章节，不需要看前面的构建部分），再按教程到 Releases 页面下载 rootfs 镜像和 boot 启动镜像。
+
+刷机方式：解压出 `root.img`、取出 `boot.img` 里的 `aboot.img` 后直接 fastboot 刷入即可：`fastboot erase dtbo_b` → `fastboot flash boot_b aboot.img` → `fastboot flash esp boot.img` → `fastboot flash linux root.img` → `fastboot set_active b`。首次安装的分区教程（在 recovery 缩小 `userdata`、创建 `esp` 和 `linux`）也写在刷机章节里。注意：双系统请使用 rootfs + boot 镜像，不要刷整盘 `full.img`（单系统用途）。
 
 注意事项：
 - 需要已解锁 Bootloader，并已分好 `linux` / `esp` 分区；刷机只动 B 槽，不要动 Android 的 `userdata`、`super`、`modem`、`persist` 等分区

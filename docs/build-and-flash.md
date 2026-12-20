@@ -33,7 +33,7 @@ BOOT-SPLASH.md        开机画面（Plymouth elish-splash）构建参数与实�
 
 ### 0. 前置条件
 
-- 设备：Xiaomi Pad 5 Pro 12.4（`elish`，Snapdragon 870 / sm8250），已解锁 bootloader，已准备好 A/B 双系统分区（本仓库约定 A 槽 Android，B 槽 Linux；典型布局 `sda34 userdata`、`sda35 esp`、`sda36 linux`）。**分区操作有风险，先备份；刷 Linux 全程不要动 `userdata`、`super`、`modem`、`persist` 等 Android 分区。**
+- 设备：Xiaomi Pad 5 Pro 12.4（`elish`，Snapdragon 870 / sm8250），已解锁 bootloader，已解锁 bootloader。首次安装需在 recovery 中缩小 `userdata` 并创建 `esp`/`linux` 分区（见[刷机 › 分区教程](#flash)）；已有 `esp`/`linux` 可直接 fastboot 刷入。**分区操作有风险，先备份；刷 Linux 全程不要动 `userdata`、`super`、`modem`、`persist` 等 Android 分区。**
 - 构建主机：Linux（推荐 Arch Linux；其他发行版需要 Docker）。至少预留 ~30 GB 磁盘（chroot、ccache、8 GB 级镜像）与足够内存。
 - 一台能通过 USB 连接设备的电脑，安装 `adb` / `fastboot`，设备已开启 USB 调试并授权本机。
 - 如果设备当前在 Linux 槽，先切回 Android（`qbootctl set_active a` 或从设备内重启），因为私有文件脚本要求设备处于 Android 模式。
@@ -267,7 +267,7 @@ sudo -E env "PATH=$PATH" kupferbootstrap image build
 - 设备变体名会体现在产物文件名里（如 `...-csot-goodix-...`、`...-boe-fpc-...`）；以下示例以 `csot-fpc` 为准。
 - 构建过程：kupferbootstrap 在 Docker chroot 内用 pacman 安装 `device-sm8250-xiaomi-elish-csot-fpc`、`flavour-denial` 及依赖包，生成：
   - `...-boot.img`：ext2 文件系统，LABEL=`kupfer_boot`，根目录含 `Image.gz`、`dtbs/`、`initramfs-linux.img`、`aboot.img`；
-  - `...-root.img`：ext4 文件系统，LABEL=`kupfer_root`，约 8 GB（设备端 `mkfs` 会按 82 GB 分区重新建文件系统并扩容）；
+  - `...-root.img`：ext4 文件系统，LABEL=`kupfer_root`，约 7.62 GiB，可直接 `fastboot flash linux`（首启 initramfs 的 `rootfsresize` 自动扩到整个 `linux` 分区）；
   - `...-full.img`：带分区表的整盘镜像（p1=boot，起始 1 MiB；p2=root，起始 100 MiB，设备逻辑扇区 4096）。
 - 首次构建耗时较长（要编译内核、libfprint-goodixqsee、qsee-supplicant、本地重打包的 pipewire-pulse/wireplumber/libpulse 等）；后续有 ccache/本地仓库会快很多。
 
@@ -309,99 +309,198 @@ sudo dd if="$ROOT_IMG" of="$FULL_IMG" bs=1M seek=100 conv=notrunc status=progres
 - 覆盖是叠加式的：会新增/替换文件，但不会删除 root.img 里已有的旧文件；需要干净结果时先重新 `image build` 再注入。
 - 用 `--owner=0 --group=0 --numeric-owner` 是因为仓库文件属主是普通用户；直接 `cp -a` 会让镜像里出现 uid 1000 的 rootfs 文件，导致服务权限异常。运行时 `elish-qcom-rootfs` 会把 `/var/lib/qcom/...` chown 给 `fastrpc`，不需要在仓库里预置属主。
 - 也可以用 `sudo -E env "PATH=$PATH" kupferbootstrap image inspect -s` 进入镜像 chroot 手动检查，但注入仍以上面的 loop 挂载最直接。
-- 仅做快速迭代时，也可以只把 `rootfs/` 打成 tar 推到设备、在 recovery/挂载后的 `linux` 分区里解包（见刷机一节）；但正式从零构建请走主机注入。
+- 仅做快速迭代时，也可以只把 `rootfs/` 打成 tar 推到设备、在设备 Linux 运行时解包（见刷机一节）；但正式从零构建请走主机注入。
 
 <a id="flash"></a>
 
 ## 刷机（双系统，不破坏 Android）
 
-> **内核增量更新捷径（2026-12-12 实测）**：把 `linux-sm8250-*-aarch64.pkg.tar.xz` 推到设备
-> `pacman -U`，pacman hook 会自动 `mkinitcpio` + **重打 `aboot.img` 并刷写 `boot_b`**，
-> 不用走完整 `image build` + fastboot 流程。设备上 `uname -r` 验证新内核版本；内核配置/设备树/initramfs 变化都走这条路。
+Release 提供的 `boot.img` 和 `root.img` 都是可直接 fastboot 写入的**文件系统镜像**：
 
-分区约定（本机已就绪）：`sda34 userdata`（Android 数据，160G）/ `sda35 esp`（`kupfer_boot`，放 `/boot`）/ `sda36 linux`（`kupfer_root`，82G）。`boot_b`、`dtbo_b` 在 A/B 槽所在的另一组 LUN 上，只能通过 fastboot 分区名访问。**全程只写 `boot_b`、`linux`、`esp`，并擦一次 `dtbo_b`；绝不碰 `userdata`、`super`、`modem`、`persist`、`dtbo_a`、`boot_a`。**
+- `boot.img`（ext2，LABEL=`kupfer_boot`）→ `fastboot flash esp boot.img`
+- `root.img`（ext4，LABEL=`kupfer_root`）→ `fastboot flash linux root.img`
+- `aboot.img`（从 `boot.img` 中取出，含 kernel + dtb + initramfs）→ `fastboot flash boot_b aboot.img`
+- `dtbo_b` 只需擦除一次：`fastboot erase dtbo_b`
 
-### 首次/完整刷写 B 槽 Linux
+> **已在实机验证**：2026-12-19/20 两次完整刷写均直接使用 `fastboot flash esp boot.img`、`fastboot flash linux root.img`、`fastboot flash boot_b aboot.img`、`fastboot erase dtbo_b`，一次启动成功。首次开机时 initramfs 的 `rootfsresize` hook 会执行 `e2fsck -fy` + `resize2fs`，把 7.62 GiB 的 `root.img` 文件系统自动扩到整个 `linux` 分区。
 
-1. **擦除 `dtbo_b`（必需）**：Android 留在 B 槽的 dtbo overlay 会与主线内核 dtb 冲突，不擦会黑屏/开不了机。只擦 B 槽，不影响 Android A 槽。
+**不要刷 `full.img`**：整盘 `full.img` 是单系统用途，刷到 `userdata` 会清空 Android 数据。双系统只需要 `boot.img` + `root.img`。
 
-   ```sh
-   fastboot erase dtbo_b
-   ```
+### 分区约定
 
-2. **刷 `boot_b` 并切到 B 槽**：从构建出的 `boot.img` 里取出 `aboot.img`（它是包含 kernel+dtb+initramfs 的 Android boot image），或使用设备上已有的 `/boot/aboot.img`：
+| 分区 | 设备节点（本机示例） | 内容 / 文件系统 | 要求 |
+|---|---|---|---|
+| `userdata` | `/dev/block/sda34` | Android 数据（原厂分区） | 分区阶段可缩小并清空；刷 Linux 时绝不再碰 |
+| `esp` | `/dev/block/sda35` | `kupfer_boot`，ext2，挂载到 `/boot` | 至少 90 MiB（`boot.img` 大小），建议 **512 MiB** |
+| `linux` | `/dev/block/sda36` | `kupfer_root`，ext4，根文件系统 | 至少 8 GiB（`root.img` 为 7.62 GiB），建议把剩余空间全给它 |
+| `boot_b` | fastboot 分区名 | Linux 启动镜像 `aboot.img` | 只写 B 槽 |
+| `dtbo_b` | fastboot 分区名 | Android 残留 dtbo overlay | 必须擦除，只擦 B 槽 |
 
-   ```sh
-   BOOT_IMG="$HOME/.cache/kupfer/images/sm8250-xiaomi-elish-csot-fpc-denial-boot.img"
-   debugfs -R 'dump /aboot.img /tmp/aboot.img' "$BOOT_IMG"
-   fastboot flash boot_b /tmp/aboot.img
-   fastboot set_active b
-   ```
+`boot_b`、`dtbo_b` 在 A/B 槽所在的另一组 LUN 上，只能通过 fastboot 分区名访问。**全程只写 `boot_b`、`esp`、`linux`，并擦一次 `dtbo_b`；绝不碰 `userdata`（分区完成后）、`super`、`modem`、`persist`、`dtbo_a`、`boot_a`。**
 
-   若 `debugfs` 不可用，也可 `sudo mount -o loop,ro "$BOOT_IMG" /mnt/elish-boot && cp /mnt/elish-boot/aboot.img /tmp/aboot.img && sudo umount /mnt/elish-boot`。
+> 本机现有布局：`sda34 userdata`（160G）/ `sda35 esp` / `sda36 linux`（82G）。如果 `parted -s /dev/block/sda unit GiB print` 已经能看到名为 `esp` 和 `linux` 的分区且容量足够，**直接跳过下面的分区步骤**，从「fastboot 刷入」开始。
 
-3. **写入 `linux` 根文件系统（不要直接 dd raw 镜像）**：不要直接把 `root.img` dd 到分区——主机 e2fsprogs 1.47 的 `orphan_file` 等特性设备端旧工具不识别，而且分区 82G 比镜像大。正确做法是设备端重新 `mke2fs`，再用 tar 解包 rootfs 内容：
+### 0. 准备镜像与工具
 
-   ```sh
-   # 主机：从已注入 rootfs/ 覆盖的 root.img 打包（root.img 是 ext4 文件系统镜像，不是分区表）
-   ROOT_IMG="$HOME/.cache/kupfer/images/sm8250-xiaomi-elish-csot-fpc-denial-root.img"
-   sudo mkdir -p /mnt/elish-root
-   sudo mount -o loop,ro "$ROOT_IMG" /mnt/elish-root
-   sudo tar --numeric-owner --xattrs --acls -C /mnt/elish-root -cpf /tmp/rootfs.tar .
-   sudo umount /mnt/elish-root
+主机安装 `adb` / `fastboot` / `zstd` / `debugfs`（`e2fsprogs`）：
 
-   # 主机：把 tar 推到设备（recovery 下 adb 可用；若设备在 Android 则不能直接写 linux 分区）
-   adb push /tmp/rootfs.tar /tmp/rootfs.tar
-   ```
+```sh
+sudo pacman -S --needed android-tools zstd e2fsprogs
+```
 
-   在设备 recovery 的 root shell 中执行：
+从 Release 下载资源后校验并解压 rootfs（以 `csot-fpc` 为例，其他面板/指纹变体替换文件名）：
 
-   ```sh
-   # 确认分区节点（不同批次可能不同，先看 ls -l /dev/block/by-name）
-   ls -l /dev/block/by-name/linux /dev/block/by-name/esp
-   mke2fs -t ext4 -L kupfer_root /dev/block/by-name/linux
-   mkdir -p /mnt/linux
-   mount /dev/block/by-name/linux /mnt/linux
-   tar --numeric-owner --xattrs --acls -xpf /tmp/rootfs.tar -C /mnt/linux
-   umount /mnt/linux
-   ```
+```sh
+# 合并 zstd 分卷并解压出 root.img
+cat sm8250-xiaomi-elish-csot-fpc-denial-root.img.zst.part-* \
+  | zstd -d > sm8250-xiaomi-elish-csot-fpc-denial-root.img
 
-   > 若设备端 recovery 没有 tar，可先在主机把 tar 解到临时目录后用 `adb push` 逐文件推送，或使用设备端 busybox；关键是保留 `--numeric-owner`/root 属主与软链。不要把 `rootfs/` 里的普通用户属主带进设备。
+# 校验 root.img、分卷、boot.img
+sha256sum -c SHA256SUMS
 
-4. **写入 `esp`（`kupfer_boot` 分区，sda35）**：initramfs 会通过 `LABEL=kupfer_root` 找根分区；`kupfer_boot` 分区里放 `boot.img` 的内容（`aboot.img`、`initramfs-linux.img`、`Image.gz`、`dtbs/`）。由于 `boot.img` 是 90 MiB 文件系统而设备 `/boot` 分区约 85 MiB（实际占用约 62 MiB），同样建议 `mke2fs` + tar 解包而不是 dd 整个 boot.img：
+# 从 boot.img 中取出 aboot.img（debugfs 直接读镜像文件，不需要 root）
+debugfs -R 'dump /aboot.img /tmp/aboot.img' \
+  sm8250-xiaomi-elish-csot-fpc-denial-boot.img
+ls -lh /tmp/aboot.img
+```
 
-   ```sh
-   # 主机：把 boot.img 内容打成 tar
-   sudo mkdir -p /mnt/elish-boot
-   sudo mount -o loop,ro "$BOOT_IMG" /mnt/elish-boot
-   sudo tar --numeric-owner -C /mnt/elish-boot -cpf /tmp/boot.tar .
-   sudo umount /mnt/elish-boot
-   adb push /tmp/boot.tar /tmp/boot.tar
-   ```
+确认设备已进入 fastboot 并能被识别：
 
-   设备 recovery 中：
+```sh
+fastboot devices
+# 应输出序列号 + fastboot
+```
 
-   ```sh
-   # esp 分区在部分设备上没有 by-name 别名，使用实际节点（如 /dev/block/sda35）
-   ESP_DEV=/dev/block/by-name/esp
-   [ -e "$ESP_DEV" ] || ESP_DEV=/dev/block/sda35
-   mke2fs -t ext2 -L kupfer_boot "$ESP_DEV"
-   mkdir -p /mnt/esp
-   mount "$ESP_DEV" /mnt/esp
-   tar --numeric-owner -xpf /tmp/boot.tar -C /mnt/esp
-   umount /mnt/esp
-   ```
+### 1. 首次安装：在 recovery 中分区（已有 esp/linux 可跳过）
 
-   注意：`aboot.img` 同时在 `boot_b` 分区（fastboot 刷入）和 `kupfer_boot` 的 `/boot/aboot.img` 中；内核更新时设备端 `update-bootimg` 会重写 `/boot/aboot.img` 并自动刷 `boot_b`，两者保持一致。
+> **高危操作，先备份全部 Android 数据！** 缩小 `userdata` 会截断其文件系统并**清空 Android 用户数据**，之后必须在 recovery 里执行 **Wipe → Format Data** 重建。只调整 `userdata` 并在尾部空闲空间创建 `esp` + `linux`，不要碰 `boot_a`、`dtbo_a`、`super`、`modem`、`persist`、`efs` 等 Android 分区。以下流程参考 [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm) 的 recovery 分区教程并适配本项目的 ext2/ext4 布局。
 
-5. **重启进入 Linux**：`fastboot set_active b` 后重启（或 recovery 中 `reboot`）。ABL → `boot_b` → initramfs 通过 `LABEL=kupfer_root` 挂载 `linux` 分区，`kupfer_boot` 分区挂到 `/boot`。
+#### 1.1 临时启动 TWRP / OFRP recovery
 
-### 仅更新 rootfs 覆盖（设备已能启动时）
+推荐用 `fastboot boot` 临时启动 recovery（不刷 recovery 分区）。需要先准备一个适用于 elish 的 TWRP/OFRP 镜像：
 
-如果只是改了 `rootfs/` 里的脚本/配置/字体/固件，不想重刷整个 rootfs：
+```sh
+fastboot boot <你的-elish-recovery>.img
+```
 
-- 推荐在主机上按上面“把 `rootfs/` 覆盖注入镜像”重新注入 `root.img` 后走完整 rootfs tar 重刷；或
-- 在设备 Linux 运行状态下，把 `rootfs/` 打成 root:root 的 tar 推到设备解包到 `/`（覆盖运行中的库/服务可能导致异常，建议解包后重启；不要在 Android 槽解包）：
+进入 recovery 后启用 ADB（若已装 recovery 也可在 Android 里开 USB 调试后 `adb reboot recovery`）：
+
+```sh
+adb devices
+# 应显示 <serial>  recovery
+```
+
+#### 1.2 推送静态 aarch64 `parted`
+
+recovery 里通常没有可用的 `parted`，使用 Magma 仓库提供的静态 aarch64 GNU Parted 3.8：
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm/main/parted-arm64
+sha256sum parted-arm64
+# 必须为：01f78cae475222fd96cf556eaf38b8c4fc7016138cabd2bbd6cf1cf6fca54609
+adb push parted-arm64 /tmp/parted
+adb shell chmod 755 /tmp/parted
+adb shell /tmp/parted --version
+# 应显示 parted (GNU parted) 3.8
+```
+
+哈希不一致就不要继续。
+
+#### 1.3 查看现有分区表
+
+```sh
+adb shell
+/tmp/parted -s /dev/block/sda unit GiB print
+```
+
+确认 `/dev/block/sda` 是平板内置存储，找到 `userdata` 那一行的**分区号、起点、终点**（本机示例是 34 号，起点 11.0GiB 左右；以下命令里的 `34`、`64.0GiB` 只是示例，必须按你自己的 `print` 结果计算）。如果 recovery 自动挂载了 `data`，先在 recovery 里卸载它；`parted` 报分区正在使用时不要强行继续。
+
+#### 1.4 缩小 userdata 并创建 esp / linux
+
+建议把原 `userdata` 的区间对半分：`new_end = start + (end - start) / 2`，给 Android 留至少一半空间；在腾出的尾部先建 512 MiB 的 `esp`，剩余全部给 `linux`（至少 8 GiB）。端点用整 MiB/GiB 对齐（parted 默认 1 MiB 对齐）。
+
+以示例 `userdata` 34 号（11.0GiB–117.0GiB）缩到 `64.0GiB` 为例：
+
+```sh
+# 缩小 userdata（会提示确认，按提示输入 Yes；不要加 -s）
+/tmp/parted /dev/block/sda unit GiB resizepart 34 64.0GiB
+
+# 创建 esp（512 MiB，ext2 类型提示）和 linux（剩余全部空间，ext4 类型提示）
+/tmp/parted -s /dev/block/sda unit GiB mkpart esp ext2 64.0GiB 64.5GiB
+/tmp/parted -s /dev/block/sda unit GiB mkpart linux ext4 64.5GiB 100%
+```
+
+`mkpart` 只创建 GPT 分区表项，不格式化分区；真正的 ext2 `kupfer_boot` 和 ext4 `kupfer_root` 文件系统由后面的 `fastboot flash` 直接写入镜像。
+
+#### 1.5 设置 ESP 标记、核对名称与大小
+
+从 `print` 输出确认新建分区号（通常 `esp`=35、`linux`=36，按你实际输出修改）：
+
+```sh
+/tmp/parted -s /dev/block/sda unit GiB print
+/tmp/parted -s /dev/block/sda set 35 esp on
+/tmp/parted -s /dev/block/sda name 35 esp
+/tmp/parted -s /dev/block/sda name 36 linux
+/tmp/parted -s /dev/block/sda align-check optimal 35
+/tmp/parted -s /dev/block/sda align-check optimal 36
+/tmp/parted -s /dev/block/sda unit GiB print
+```
+
+核对：
+
+- `userdata` 变小了，且剩余空间足够 Android 使用
+- 新分区名字严格为 `esp`、`linux`，`esp` 带 `esp` 标记
+- `esp` ≥ 90 MiB（建议 512 MiB），`linux` ≥ 8 GiB
+- 起点/终点都是整 MiB/GiB，`align-check optimal` 通过
+- `boot_a`、`dtbo_a`、`super`、`modem`、`persist` 等分区完全没动
+
+#### 1.6 格式化 data 并重启到 fastboot
+
+因为缩小 `userdata` 已经破坏了原文件系统，必须在 recovery 界面执行 **Wipe → Format Data**（输入 `yes` 确认），重建 Android 的 userdata（会清空 Android 数据）。完成后退出 adb shell 并重启到 bootloader：
+
+```sh
+exit
+adb reboot bootloader
+```
+
+### 2. fastboot 刷入（直接写镜像）
+
+设备在 fastboot 模式下执行（文件名按你下载的变体替换）：
+
+```sh
+# 可选：确认分区容量足够
+fastboot getvar partition-size:esp
+fastboot getvar partition-size:linux
+
+# 1) 擦除 B 槽 dtbo（必须；只擦 B 槽，不影响 Android A 槽）
+fastboot erase dtbo_b
+
+# 2) 刷 Linux 启动镜像到 boot_b
+fastboot flash boot_b /tmp/aboot.img
+
+# 3) 刷 boot 分区（ext2 文件系统镜像）到 esp
+fastboot flash esp sm8250-xiaomi-elish-csot-fpc-denial-boot.img
+
+# 4) 刷 rootfs（ext4 文件系统镜像）到 linux
+fastboot flash linux sm8250-xiaomi-elish-csot-fpc-denial-root.img
+
+# 5) 切到 B 槽并重启
+fastboot set_active b
+fastboot reboot
+```
+
+说明：
+
+- `fastboot flash linux root.img` 会把约 7.62 GiB 的 ext4 镜像写入 `linux` 分区，耗时约 2–4 分钟，属正常现象（日志里的 `Invalid sparse file format at header magic` 是 fastboot 对 raw 镜像的正常提示，不是错误）。
+- 首次开机 initramfs 会自动检测 `LABEL=kupfer_root`，执行 `e2fsck -fy` 和 `resize2fs` 把根文件系统扩到整个 `linux` 分区（例如 82G），然后启动 systemd/GDM。
+- 如果 fastboot 报分区太小，说明 `esp` 小于 90 MiB 或 `linux` 小于 7.62 GiB，需要回到第 1 节重新分区。
+- **绝对不要**执行 `fastboot flash userdata ...`、`fastboot flash full ...` 或 `kupferbootstrap image flash full userdata`；`full.img` 是单系统整盘镜像，会清空 Android。
+- 设备无 RTC，首次进 Linux 后时间可能不对；仓库自带时钟恢复服务，联网后也可 `timedatectl`/NTP 校正。
+
+### 3. 后续更新
+
+- **只更新内核 / initramfs / dtb（推荐，不丢数据）**：把 `linux-sm8250-*-aarch64.pkg.tar.xz` 推到设备执行 `pacman -U`，pacman hook 会自动 `mkinitcpio` + 重打 `aboot.img` 并刷写 `boot_b`。设备上 `uname -r` 验证版本。
+- **重刷整个 rootfs**：直接重新执行 `fastboot flash linux ...root.img`（会覆盖整个 Linux 分区，`/home/user` 数据会丢失，先备份）。如只更新 `rootfs/` 覆盖层，可在设备 Linux 运行时用 tar 解包到 `/`（不要覆盖正在运行的关键库后不重启）：
 
   ```sh
   tar --owner=0 --group=0 --numeric-owner --xattrs --acls -C rootfs -cf /tmp/rootfs-overlay.tar .
@@ -409,7 +508,7 @@ sudo dd if="$ROOT_IMG" of="$FULL_IMG" bs=1M seek=100 conv=notrunc status=progres
   adb shell 'sudo tar --numeric-owner --xattrs --acls -xpf /tmp/rootfs-overlay.tar -C / && sudo reboot'
   ```
 
-  设备默认 shell 是 fish，复杂远程命令建议 `adb shell 'bash -c "..."'` 或通过 ssh `bash -s`；设备 sudo 密码见你的配置。更安全的方式是进 recovery 挂载 `linux` 分区后解包。
+  设备默认 shell 是 fish，复杂远程命令建议 `adb shell 'bash -c "..."'` 或通过 ssh `bash -s`；设备 sudo 密码见你的配置。
 
 辅助脚本：`refresh-dualboot.sh`（分步交互式重刷 B 槽的提示清单）。
 `flash.sh` 是早期「整镜像刷 userdata」的脚本，会清空 userdata，**不要**用于双系统方案。`kupferbootstrap image flash full userdata` 同理只适合单系统整盘刷写，双系统不要用。
@@ -446,7 +545,7 @@ iptables -I FORWARD 1 -o <usb-if> -m state --state RELATED,ESTABLISHED -j ACCEPT
 - **sudo faillock 锁死**：SSH 里一条命令串多个 `echo pw | sudo -S` 会让第一个 sudo 吞掉 stdin，后续失败并计入 faillock；每条 ssh 只放一个 sudo，锁了用 `faillock --user user --reset`。
 - **Docker 刷新 iptables**：docker 启动/重启会清掉自定义 `FORWARD` 规则，导致 USB 网络共享断流；重新加规则，或改用自定义 chain。
 - **libdisplay-info 版本遮蔽**：本地缓存若残留旧 `main/libdisplay-info` 0.2.0（`.so.2`），会遮蔽 ALARM extra 的 0.3.0（`.so.3`），GDM 黑屏崩溃循环；从缓存删除旧目录并用 `repo-remove` 从本地仓库移除（详见 [troubleshooting.md](troubleshooting.md)）。
-- **不要直接 dd `root.img` 到 `linux` 分区**：主机 e2fsprogs 1.47 的 `orphan_file` 等特性设备端旧工具不识别；设备端 `mke2fs -t ext4 -L kupfer_root` 后 tar 解包。
+- **不要刷错镜像/分区**：`boot.img` 刷 `esp`，`root.img` 刷 `linux`，`aboot.img` 刷 `boot_b`；`full.img` 是单系统整盘镜像，双系统不要刷 `userdata`。`root.img` 可直接 `fastboot flash linux`，首启会自动扩容。
 - **`/boot` 空间不足**：initramfs 会因字体变大；本仓库 `elish-boot-splash` 已固定 DejaVu 小字体（默认 splash 的 aboot ~31.6 MB、initramfs ~18 MB），不要改回未指定字体的主题，详见 [BOOT-SPLASH.md](../BOOT-SPLASH.md)。
 - **设备默认 shell 是 fish**：SSH 远程执行多行脚本用 `ssh user@172.16.42.1 bash -s`，避免 fish 语法差异。
 - **rootfs 覆盖文件属主**：仓库文件属主是普通用户，注入镜像/设备时必须 `--owner=0 --group=0 --numeric-owner` 或作为 root 解包；否则 `elish-firstboot`/systemd 服务权限异常。

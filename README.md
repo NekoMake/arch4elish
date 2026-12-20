@@ -46,7 +46,7 @@
 
 ### 2. 刷入 B 槽
 
-全程只动 B 槽，Android 不受影响。`fastboot` 擦写、recovery 中格式化并解包 rootfs 的完整步骤与注意事项，见 **[docs/build-and-flash.md › 刷机](docs/build-and-flash.md#刷机双系统不破坏-android)**。
+全程只动 B 槽，Android 不受影响。首次安装的 recovery 分区教程（缩小 `userdata`、创建 `esp`/`linux`）与直接 `fastboot flash` 写入 `boot.img` / `root.img` 的完整步骤见 **[docs/build-and-flash.md › 刷机](docs/build-and-flash.md#flash)**。
 
 ### 3. 开机登录
 
