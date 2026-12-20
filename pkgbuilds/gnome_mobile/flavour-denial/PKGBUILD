@@ -4,7 +4,7 @@ _nodeps=true
 pkgname=flavour-denial
 pkgdesc="Kupfer flavour: Denial desktop with stock GDM (elish)"
 pkgver=1.0
-pkgrel=5
+pkgrel=6
 _arches=all
 arch=(
     x86_64
@@ -19,6 +19,7 @@ depends=(
     'denial>=0.7.4'
     gnome-control-center
     gnome-keyring
+    pipewire-alsa
     vulkan-freedreno
     thunar
     kitty

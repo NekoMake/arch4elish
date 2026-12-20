@@ -42,14 +42,14 @@ base_distros:
       core: {}
       extra: {}
   aarch64:
-    remote_url: https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo
+    remote_url: https://mirrors.aliyun.com/archlinuxarm/$arch/$repo
     repos:
       core: {}
       extra: {}
       alarm: {}
       aur: {}
   armv7h:
-    remote_url: https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo
+    remote_url: https://mirrors.aliyun.com/archlinuxarm/$arch/$repo
     repos:
       core: {}
       extra: {}

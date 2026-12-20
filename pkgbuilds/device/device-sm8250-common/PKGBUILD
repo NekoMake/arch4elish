@@ -3,7 +3,7 @@ _nodeps=true
 pkgname=device-sm8250-common
 pkgdesc="Common package for Qualcomm SM8250 devices"
 pkgver=0.1
-pkgrel=1
+pkgrel=14
 _arches=specific
 arch=(aarch64)
 license=(MIT)
@@ -16,18 +16,45 @@ depends=(
     rmtfs-git
     tqftpserv-git
     alsa-ucm-conf
+    alsa-utils
+    python
+    util-linux
     boot-android-common
 )
 install=sm8250-common.install
+makedepends=(aarch64-unknown-linux-gnu-bin)
 source=(
     elish.conf
     elish_HiFi.conf
     sm8250-common.conf
+    elish-speaker
+    elish-speaker.service
+    elish-speaker-compressor.c
+    99-elish-speaker-compressor.conf
 )
 
 sha256sums=('6d41ad55cbd0cc27ba7933ed8b7caf192007f0c58cd61b6327da436826e72735'
-            'b8db0137bba721659a70d0f11cb2669f5bcb1b24041e4fef0f1423566efc24cb'
-            '265e6d3579decf81b0378cdc28592603e14d8778e3ba721a16f8c60ae826f9a5')
+            '630e27b55a5c773cd64d27b0d40220de9ff888e682e92dc559aec3b23277a097'
+            '265e6d3579decf81b0378cdc28592603e14d8778e3ba721a16f8c60ae826f9a5'
+            '4f8167a527ec3aab607951a0667666c2cf182f28b6d810735a19bf8c2d41bdeb'
+            '95b555cb344038b37b07f45ff1dbaf9f6d8a412ba329cf06a5c089e94ae62582'
+            '744e404276dc95099b16ff79672c409486b1bc4dc3d8addbcd8b1b1dfe7723b4'
+            'eb2751a92758488ee7c3c0fe0613957b04d62e81fb8575bcae67fd7c7814a6aa')
+
+build() {
+    if command -v aarch64-unknown-linux-gnu-gcc >/dev/null &&
+       [ -d /usr/aarch64-unknown-linux-gnu/sysroot ]; then
+        aarch64-unknown-linux-gnu-gcc \
+            --sysroot=/usr/aarch64-unknown-linux-gnu/sysroot \
+            -O2 -fPIC -shared \
+            -o "$srcdir/elish-speaker-compressor.so" \
+            "$srcdir/elish-speaker-compressor.c" -lm
+    else
+        ${CC:-gcc} -O2 -fPIC -shared \
+            -o "$srcdir/elish-speaker-compressor.so" \
+            "$srcdir/elish-speaker-compressor.c" -lm
+    fi
+}
 
 package() {
     install -Dm644 "$srcdir"/sm8250-common.conf "$pkgdir"/etc/kupfer/mkinitcpio.conf.d/sm8250-common.conf
@@ -42,4 +69,12 @@ package() {
 
 	ln -s ../../Xiaomi/elish/elish.conf \
 	  "$pkgdir/usr/share/alsa/ucm2/conf.d/sm8250/Xiaomi Mi Pad 5 Pro.conf"
+
+    install -Dm755 "$srcdir/elish-speaker" "$pkgdir/usr/lib/elish-speaker"
+    install -Dm644 "$srcdir/elish-speaker.service" \
+        "$pkgdir/usr/lib/systemd/system/elish-speaker.service"
+    install -Dm755 "$srcdir/elish-speaker-compressor.so" \
+        "$pkgdir/usr/lib/ladspa/elish-speaker-compressor.so"
+    install -Dm644 "$srcdir/99-elish-speaker-compressor.conf" \
+        "$pkgdir/etc/wireplumber/wireplumber.conf.d/99-elish-speaker-compressor.conf"
 }

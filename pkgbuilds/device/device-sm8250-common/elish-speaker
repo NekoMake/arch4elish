@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Load elish speaker calibration; never calibrate hardware or write persist."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+# Factory speaker1..8 order, NOT sorted I2C address order.
+AMPLIFIERS = (
+    ("TRH", "3-0040"), ("TLH", "3-0041"),
+    ("TRL", "3-0043"), ("TLL", "3-0042"),
+    ("BRH", "1-0040"), ("BLH", "1-0041"),
+    ("BLL", "1-0043"), ("BRL", "1-0042"),
+)
+RUNTIME = Path("/run/elish-speaker")
+SOCKET = RUNTIME / "control"
+FIRMWARE = Path("/usr/lib/firmware/cirrus")
+BASE = "cs35l41-dsp1-spk-prot"
+# With the S32_LE fix and the LADSPA compressor/limiter, Digital PCM Volume 800
+# (-2.25 dB) + Analog PCM Volume 20 (+20.5 dB) is the highest level validated
+# on loud music without distortion. 815 (-0.25 dB) is considered risky.
+# See docs/speaker-volume-control.md and docs/speaker-compression-investigation.md.
+PLAYBACK_DIGITAL_VOLUME = 800
+
+
+def run(*args):
+    return subprocess.run(args, check=True, text=True, capture_output=True).stdout
+
+
+class Mixer:
+    def __init__(self, card):
+        self.card = card
+
+    def get(self, name):
+        output = run("amixer", "-c", self.card, "cget", f"name='{name}'")
+        match = re.search(r"^\s*: values=(.*)$", output, re.M)
+        if not match:
+            raise ValueError(f"no readable value: {name}")
+        return match.group(1).strip()
+
+    def set(self, name, value):
+        run("amixer", "-q", "-c", self.card, "cset", f"name='{name}'", value)
+
+    def write_u32(self, name, value):
+        encoded = ",".join(f"0x{b:02x}" for b in struct.pack(">I", value))
+        self.set(name, encoded)
+        actual = bytes(int(v, 0) for v in self.get(name).split(","))
+        if actual != struct.pack(">I", value):
+            raise ValueError(f"calibration readback mismatch: {name}")
+
+
+def factory_calibration(directory):
+    result = {}
+    for index, (amp, _) in enumerate(AMPLIFIERS, 1):
+        base = directory / f"cs35l41_cal_spk{index}"
+        # This is the factory format consumed by the reference implementation:
+        # status=$2, resistance=$6, ambient=$8, checksum=$10.
+        fields = re.split(r"[ =,\s]+", base.with_suffix(".txt").read_text().strip())
+        if len(fields) < 10:
+            raise ValueError(f"incomplete factory calibration: speaker{index}")
+        status, resistance, ambient, checksum = (int(fields[n]) for n in (1, 5, 7, 9))
+        raw = base.with_suffix(".bin").read_bytes()
+        if len(raw) != 4 or struct.unpack("<I", raw)[0] != resistance:
+            raise ValueError(f"factory text/binary mismatch: speaker{index}")
+        if (status != 1 or not 0 < resistance < 0xffffffff
+                or checksum != resistance + status or not 0 <= ambient <= 0xffffffff):
+            raise ValueError(f"invalid factory calibration: speaker{index}")
+        result[amp] = dict(R=resistance, AMBIENT=ambient, STATUS=status, CHECKSUM=checksum)
+    return result
+
+
+def check_topology():
+    for amp, chip in AMPLIFIERS:
+        node = Path("/sys/bus/i2c/devices") / chip / "of_node"
+        if (node / "sound-name-prefix").read_bytes().rstrip(b"\0") != amp.encode():
+            raise ValueError(f"wrong amplifier position: {chip}")
+        subsystem = node / "cirrus,subsystem-id"
+        if subsystem.exists() and subsystem.read_bytes().rstrip(b"\0") != b"elish":
+            raise ValueError(f"unexpected subsystem-id: {chip}")
+
+
+def firmware_names():
+    # The packaged 7.2 kernel supports position suffixes without a subsystem ID.
+    # Also accept the reference tree's explicit elish subsystem naming.
+    nodes = [Path("/sys/bus/i2c/devices") / chip / "of_node/cirrus,subsystem-id"
+             for _, chip in AMPLIFIERS]
+    if any(node.exists() for node in nodes) != all(node.exists() for node in nodes):
+        raise ValueError("inconsistent amplifier subsystem IDs")
+    base = BASE + ("-elish" if all(node.exists() for node in nodes) else "")
+    return base + ".wmfw", {amp: f"{base}-{amp.lower()}.bin" for amp, _ in AMPLIFIERS}
+
+
+def firmware_hashes():
+    wmfw, coefficients = firmware_names()
+    files = [wmfw, *coefficients.values()]
+    return {name: hashlib.sha256((FIRMWARE / name).read_bytes()).hexdigest() for name in files}
+
+
+def wait_for(predicate, description, seconds=10):
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            if predicate():
+                return
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            pass
+        if time.monotonic() >= deadline:
+            raise ValueError(f"timed out waiting for {description}")
+        time.sleep(0.1)
+
+
+def verify_loaded():
+    wmfw, coefficients = firmware_names()
+    for amp, chip in AMPLIFIERS:
+        matches = list(Path("/sys/kernel/debug/asoc").glob(f"*/cs35l41.{chip}/DSP1"))
+        if len(matches) != 1:
+            raise ValueError(f"cannot locate DSP debugfs for {amp}")
+        dsp = matches[0]
+        expected = f"cirrus/{coefficients[amp]}"
+        wait_for(lambda: (dsp / "booted").read_text().strip() == "Y", f"{amp} DSP boot")
+        if (dsp / "bin_file_name").read_text().strip() != expected:
+            raise ValueError(f"wrong or missing loaded coefficient file: {amp}")
+        if (dsp / "wmfw_file_name").read_text().strip() != f"cirrus/{wmfw}":
+            raise ValueError(f"wrong loaded Protection firmware: {amp}")
+
+
+def apply_calibration(mixer, data):
+    if set(data) != {amp for amp, _ in AMPLIFIERS}:
+        raise ValueError("calibration must contain all eight positions")
+    # Validate every control and every calibration before changing any values.
+    for amp, _ in AMPLIFIERS:
+        values = data[amp]
+        if (set(values) != {"R", "AMBIENT", "STATUS", "CHECKSUM"}
+                or any(type(v) is not int or not 0 <= v <= 0xffffffff for v in values.values())
+                or values["STATUS"] != 1 or values["R"] == 0
+                or values["CHECKSUM"] != values["R"] + 1):
+            raise ValueError(f"invalid staged calibration: {amp}")
+        if mixer.get(f"{amp} DSP1 Firmware") != "9":
+            raise ValueError(f"Protection firmware not selected: {amp}")
+        if mixer.get(f"{amp} DSP1 Preload Switch") != "on":
+            raise ValueError(f"DSP not preloaded: {amp}")
+        mixer.get(f"{amp} DSP1 Protection cd CAL_R")
+    for amp, _ in AMPLIFIERS:
+        for field in ("R", "AMBIENT", "STATUS", "CHECKSUM"):
+            mixer.write_u32(f"{amp} DSP1 Protection cd CAL_{field}", data[amp][field])
+
+
+def running_flags():
+    result = []
+    for _, chip in AMPLIFIERS:
+        matches = list(Path("/sys/kernel/debug/asoc").glob(f"*/cs35l41.{chip}/DSP1/running"))
+        if len(matches) != 1:
+            raise ValueError(f"cannot read DSP running state: {chip}")
+        result.append(matches[0].read_text().strip() == "Y")
+    return result
+
+
+def read_u32(mixer, name):
+    return int.from_bytes(bytes(int(value, 0) for value in mixer.get(name).split(",")), "big")
+
+
+def verify_accepted(mixer, calibration):
+    for amp, _ in AMPLIFIERS:
+        selected = read_u32(mixer, f"{amp} DSP1 Protection cd CAL_R_SELECTED")
+        if selected != calibration[amp]["R"]:
+            raise ValueError(f"factory calibration not adopted by {amp}: selected={selected}")
+
+
+def stage_calibration(mixer, calibration):
+    # CAL_R/STATUS/CHECKSUM are cached host settings (firmware flags=0), not
+    # volatile DSP outputs. cs_dsp_run() syncs them before starting the core.
+    # Writing after core start can be read back transiently yet not be adopted.
+    if any(running_flags()):
+        verify_accepted(mixer, calibration)
+    else:
+        apply_calibration(mixer, calibration)
+
+
+def prepare(mixer):
+    if os.geteuid() != 0:
+        raise ValueError("serve requires root; use elish-speaker.service")
+    RUNTIME.mkdir(mode=0o755, parents=True, exist_ok=True)
+    wait_for(lambda: (check_topology() is None), "eight amplifier DT nodes")
+    hashes = firmware_hashes()
+    # With 32-bit CPU slots and 16-bit ASP words, the right channel begins at
+    # selector 2. Keep the existing driver DT-prefix based position mapping.
+    parameters = Path("/sys/module/snd_soc_sm8250/parameters")
+    for name, value in (("left_slot", 0), ("right_slot", 2)):
+        (parameters / name).write_text(str(value) + "\n")
+    # Only read this device's factory calibration. noload prevents ext4 journal replay.
+    with tempfile.TemporaryDirectory(prefix="elish-speaker-persist-") as directory:
+        run("mount", "-t", "ext4", "-o", "ro,noload,nodev,nosuid,noexec",
+            "/dev/disk/by-partlabel/persist", directory)
+        try:
+            calibration = factory_calibration(Path(directory) / "audio")
+        finally:
+            run("umount", directory)
+    for amp, _ in AMPLIFIERS:
+        wait_for(lambda: bool(mixer.get(f"{amp} DSP1 Firmware")), "sound card")
+        mixer.set(f"{amp} Digital PCM Volume", "0")
+        mixer.set(f"{amp} DSP1 Preload Switch", "0")
+    for amp, _ in AMPLIFIERS:
+        mixer.set(f"{amp} DSP1 Firmware", "Protection")
+        mixer.set(f"{amp} DSP1 Preload Switch", "1")
+    verify_loaded()
+    stage_calibration(mixer, calibration)
+    return calibration, hashes
+
+
+def mute(mixer):
+    errors = []
+    for amp, _ in AMPLIFIERS:
+        try:
+            mixer.set(f"{amp} Digital PCM Volume", "0")
+        except subprocess.CalledProcessError as error:
+            errors.append(str(error))
+    if errors:
+        raise ValueError("could not mute all amplifiers: " + "; ".join(errors))
+
+
+def dsp_running():
+    return all(running_flags())
+
+
+class Playback:
+    def __init__(self, mixer, calibration, hashes):
+        self.mixer = mixer
+        self.calibration = calibration
+        self.hashes = hashes
+        self.armed = False
+        self.ready = False
+        self.error = None
+        self.last_check = 0
+
+    def disarm(self):
+        self.armed = self.ready = False
+        mute(self.mixer)
+
+    def tick(self):
+        if not self.armed:
+            return
+        if not dsp_running():
+            if self.ready:
+                mute(self.mixer)
+                self.ready = False
+            return
+        if self.ready and time.monotonic() - self.last_check < 1:
+            return
+        try:
+            self.last_check = time.monotonic()
+            if self.ready:
+                verify_accepted(self.mixer, self.calibration)
+                return
+            verify_loaded()
+            if firmware_hashes() != self.hashes:
+                raise ValueError("firmware changed; restart elish-speaker.service")
+            verify_accepted(self.mixer, self.calibration)
+            for amp, _ in AMPLIFIERS:
+                self.mixer.set(f"{amp} Digital PCM Volume", str(PLAYBACK_DIGITAL_VOLUME))
+            self.ready = True
+            self.error = None
+            print("elish-speaker: 8/8 factory resistances adopted by DSP; playback unmuted", flush=True)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            mute(self.mixer)
+            self.ready = False
+            if self.error != str(error):
+                print(f"elish-speaker: playback remains muted: {error}", file=sys.stderr, flush=True)
+            self.error = str(error)
+
+
+def serve(mixer):
+    calibration, hashes = prepare(mixer)
+    state = Playback(mixer, calibration, hashes)
+    state.disarm()
+    SOCKET.unlink(missing_ok=True)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        server.bind(str(SOCKET))
+        # This interface only arms/mutes this fixed speaker group or returns status.
+        # It accepts no paths, mixer names, calibration values or executable commands.
+        SOCKET.chmod(0o666)
+        server.listen(4)
+        server.settimeout(0.1)
+        print("elish-speaker: position firmware verified; waiting for playback", flush=True)
+        while True:
+            try:
+                client, _ = server.accept()
+            except socket.timeout:
+                state.tick()
+                continue
+            with client:
+                client.settimeout(0.5)
+                try:
+                    request = json.loads(client.recv(1024))
+                    if request.get("card") not in ("0", Path("/proc/asound/card0/id").read_text().strip()):
+                        raise ValueError("only the built-in elish card is supported")
+                    action = request.get("action")
+                    if action in ("arm", "disarm"):
+                        state.disarm()
+                        if action == "arm":
+                            stage_calibration(mixer, calibration)
+                        state.armed = action == "arm"
+                    elif action not in ("status", "wait"):
+                        raise ValueError("unsupported action")
+                    response = dict(ok=True, armed=state.armed, ready=state.ready, error=state.error,
+                                    resistances={amp: data["R"] for amp, data in calibration.items()})
+                except (OSError, ValueError, AttributeError, subprocess.CalledProcessError) as error:
+                    response = dict(ok=False, error=str(error))
+                try:
+                    client.sendall(json.dumps(response).encode())
+                except OSError:
+                    pass
+            state.tick()
+    finally:
+        state.disarm()
+        server.close()
+        SOCKET.unlink(missing_ok=True)
+
+
+def client(action, card):
+    wait_for(SOCKET.exists, "elish-speaker.service", seconds=15)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(10)
+        connection.connect(str(SOCKET))
+        connection.sendall(json.dumps(dict(action=action, card=card)).encode())
+        result = json.loads(connection.recv(4096))
+    if not result.get("ok"):
+        raise ValueError(result.get("error", "speaker service failed"))
+    if action == "status":
+        print(json.dumps(result, sort_keys=True))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("serve", "arm", "disarm", "status", "wait"))
+    parser.add_argument("--card", default="0")
+    args = parser.parse_args()
+    mixer = Mixer(args.card)
+    try:
+        if args.action == "serve":
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+            serve(mixer)
+        else:
+            client(args.action, args.card)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f"elish-speaker: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -3,7 +3,7 @@ _kernelname=sm8250
 pkgbase="linux-$_kernelname"
 _desc="Qualcomm SM8250 kernel"
 pkgver=7.2.0
-pkgrel=11
+pkgrel=13
 _arches=specific
 arch=(aarch64)
 license=(GPL2)
@@ -45,6 +45,8 @@ source=(
     0014-elish-fpc-qsee-hw.patch
     0016-cs35l41-ignore-pdn-done-timeout.patch
     0017-sm8250-xiaomi-elish-rmtfs-mem.patch
+    0018-sm8250-cs35l41-fix-fe-be-bitwidth.patch
+    0019-sm8250-q6asm-expose-s32le-for-msb24.patch
 )
 sha256sums=('SKIP'
             'SKIP'
@@ -68,7 +70,9 @@ sha256sums=('SKIP'
             'SKIP'
             '61e6d27d388ddf9da7a20e8bcdf01fba573a3351761806bfbce331101ea0f43c'
             'bcda25adce5a2eaf08429e66122fcc9c1255ea177f54345da29e4b83438be67a'
-            '3ebfda46e65e2aa1f52edbcad4c5cddcacce8340211ad64461c5efe859f462a7')
+            '3ebfda46e65e2aa1f52edbcad4c5cddcacce8340211ad64461c5efe859f462a7'
+            'SKIP'
+            'SKIP')
 
 _srcname="linux-${_commit}"
 
@@ -106,6 +110,10 @@ prepare() {
     #   original BOE/CSOT Goodix DTBs remain available.
     # + 0016: cs35l41 ignore benign PDN_DONE timeout on shutdown (elish).
     # + 0017: reserve rmtfs memory for remote filesystem (rmtfs_mem).
+    # + 0018: elish speaker keeps FE format on TERT_TDM_RX_0 and programs
+    #   CS35L41 ASP width from physical width (32) / WL from width (24).
+    # + 0019: FE exposes S32_LE and ASM reads the MSB 24 bits; BE stays S24_LE
+    #   so standard ALSA/PipeWire S32_LE data drives the speaker correctly.
     for p in "$srcdir"/00[0-9][0-9]-*.patch; do
         patch -Np1 -i "$p"
     done

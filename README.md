@@ -204,6 +204,12 @@ qbootctl set_active a   # → Android（Linux 内）
 qbootctl set_active b   # → Linux
 ```
 
+## 扬声器音量
+
+Linux 侧通过 LADSPA 压缩/限幅插件（`elish-speaker-compressor`，经 WirePlumber 只挂在真实硬件 Speaker sink 上）处理高音量响段。默认硬件数字音量由 `rootfs/usr/lib/elish-speaker` 的 `PLAYBACK_DIGITAL_VOLUME = 800` 决定（数字约 `-2.25 dB` + 模拟 `20` 的约 `+20.5 dB`；`815` 已属高风险）。
+软件音量百分比已改为分段映射（0–25% 为 `0.5*p^1.5`、25–100% 为 `p²`：10% ≈ `-36 dB`、25% ≈ `-24 dB`、50% ≈ `-12 dB`、100% = `0 dB`），覆盖 GNOME 滑块、`wpctl`、`pactl`。
+日常用桌面滑块、`wpctl` 或 `pactl` 在 0–100% 调节即可；参数、映射、本地重打包说明及风险提示见 [docs/speaker-volume-control.md](docs/speaker-volume-control.md) 与 [docs/speaker-compression-investigation.md](docs/speaker-compression-investigation.md)（后果自负）。
+
 ## 参考仓库
 
 [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm)

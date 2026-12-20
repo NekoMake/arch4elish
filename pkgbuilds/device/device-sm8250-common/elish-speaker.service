@@ -1,0 +1,17 @@
+[Unit]
+Description=Load elish factory speaker calibration before unmuting playback
+After=local-fs.target systemd-udevd.service sys-kernel-debug.mount
+Wants=sys-kernel-debug.mount
+Before=sound.target
+
+[Service]
+Type=simple
+RuntimeDirectory=elish-speaker
+RuntimeDirectoryMode=0755
+ExecStart=/usr/lib/elish-speaker serve
+Restart=on-failure
+RestartSec=3
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target
