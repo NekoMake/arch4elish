@@ -86,7 +86,7 @@ qbootctl set_active b   # 下次启动进入 Arch Linux
 
 ## 致谢
 
-> 本项目由 Kimi K3、DeepSeek V4.1F、GLM 5.3 Flash / 5.4、GPT 6.1 Sol 和我（黑奴）共同完成。
+> 本项目由 Kimi K3、DeepSeek V4.1F、GLM 5.3 Flash / 5.4、GPT 6.1 Sol 和作者本人（黑奴）共同完成。
 
 <img src="assets/readme/credits.svg" width="100%" alt="致谢：kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453 参考仓库、Simple Icons；并欢迎通过 Issue、PR 和实机测试反馈参与">
 
