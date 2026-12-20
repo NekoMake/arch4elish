@@ -112,8 +112,7 @@ build() {
         src/utils/pacat \
         src/utils/pactl \
         src/utils/pax11publish \
-        src/utils/libpulsedsp.so \
-        src/utils/padsp
+        src/utils/libpulsedsp.so
 }
 
 package() {
