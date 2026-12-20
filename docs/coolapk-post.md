@@ -43,9 +43,11 @@
 - `flavour-denial` 加入 `libcamera` / `libcamera-tools`，新镜像自带相机命令行工具
 
 【怎么获取 / 安装】
-项目地址：https://github.com/minecraft1024a/arch4elish
-镜像发布：https://github.com/minecraft1024a/arch4elish/releases/tag/v2026.12.20
-完整构建、刷机与双系统切换教程：仓库内 `docs/build-and-flash.md`
+项目地址：https://github.com/NekoMake/arch4elish
+镜像发布（rootfs + 启动镜像）：https://github.com/NekoMake/arch4elish/releases/tag/v2026.12.20
+刷入教程：https://github.com/NekoMake/arch4elish/blob/main/docs/build-and-flash.md
+
+下载和刷入前请先跳到仓库的刷入教程（仓库主页 → `docs/build-and-flash.md`），再按教程到 Releases 页面下载 rootfs 镜像和 boot 启动镜像。注意：双系统请使用 rootfs + boot 镜像按教程写入，不要刷整盘 `full.img`（那个是单系统用途）。
 
 注意事项：
 - 需要已解锁 Bootloader，并已分好 `linux` / `esp` 分区；刷机只动 B 槽，不要动 Android 的 `userdata`、`super`、`modem`、`persist` 等分区

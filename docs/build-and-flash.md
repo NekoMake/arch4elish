@@ -56,7 +56,7 @@ sudo usermod -aG docker "$USER"
 ### 2. 获取仓库并安装 kupferbootstrap
 
 ```sh
-git clone https://github.com/minecraft1024a/arch4elish.git
+git clone https://github.com/NekoMake/arch4elish.git
 cd arch4elish
 
 # 用本仓库自带的 kupferbootstrap fork 创建虚拟环境
