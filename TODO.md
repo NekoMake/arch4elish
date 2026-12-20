@@ -103,6 +103,7 @@
     2. BCLK 物理未到: PLL lock 需 BCLK，AFE 说端口开了但 LPASS TDM 引脚没时钟——需示波器或 LPASS LPAIF 寄存器 dump（/sys/kernel/debug 无现成入口）
   - **下一步**: ① 找 cs35l41 datasheet 核对 IRQ1_STATUS1 bit22 + RAW_STATUS3 bit29 语义（可能直接揭示 boot 卡哪步）；② 试 `snd_soc_cs35l41.no_hibernate=false` A/B 排除法；③ 读 `IRQ1_MASK1..4`(0x10110..) 确认 PUP_DONE 位是否被 mask；④ 若 mask 正常，dump LPAIF_TDM 时钟寄存器（0x1A04000 LPAIF 区，需 ioremap 补丁或 ftrace）
 
+- [x] **新充电控制内核依赖（已移植）**: 已从参考仓库抄入 `elish-charge-control` 后端/D-Bus 服务 + GTK 应用 + service/dbus/desktop/config 到 `rootfs/`，并移除旧 `elish-fastcharge`；内核侧将参考仓库 7.3.8 充电栈移植到 7.2.0 内核补丁 `0020`–`0024`（充电驱动基座、SC8551 双泵 + PPS + 模拟旁路、双 BQ27Z561 聚合、合并 SMB2/SMB5 驱动、`sc8551_cp_manager` debugfs），已通过充电驱动/DTB/Image 编译验证，待刷入实机验证。
 - [ ] **dwc3 HS-PHY L2 / SMMU fault 修复跟踪**: pmOS sm8250 内核 upstream 修复后，suspend 才能真正可用；届时把 powerButtonAction 改回 suspend，并验证拔线/插线两种状态
 - [x] **iio-sensor-proxy 死循环上游修复跟踪**（2026-12-12 关闭）: 根因不是 pm8150-adc bug 而是设备根本无内核 iio 传感器（全在 SLPI）。已通过 hexagonrpcd+libssc 传感器栈解决，proxy unmask 且 active（见传感器正确姿势条目）
 - [ ] **GPU devfreq 升频迟钝观察**: simple_ondemand 在突发合成负载下反应慢（曾锁 305MHz）。Denial 0.6.14+ 自己管理 GPU floor，不要手动写 min_freq 打架；若后续仍觉卡再考虑 devfreq tuning
