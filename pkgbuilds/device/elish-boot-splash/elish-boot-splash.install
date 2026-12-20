@@ -1,5 +1,10 @@
 post_install() {
-    install -Dm644 /usr/share/elish-boot-splash/plymouthd.conf /etc/plymouth/plymouthd.conf
+    # pacstrap can run this scriptlet before coreutils exists; use shell builtins only.
+    local line
+    : > /etc/plymouth/plymouthd.conf
+    while IFS= read -r line || [ -n "$line" ]; do
+        printf '%s\n' "$line" >> /etc/plymouth/plymouthd.conf
+    done < /usr/share/elish-boot-splash/plymouthd.conf
 }
 
 post_upgrade() {
