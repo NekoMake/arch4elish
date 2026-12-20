@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="360" viewBox="0 0 1200 360"
+     role="img" aria-labelledby="title desc">
+  <title id="title">arch4elish — NekoMake</title>
+  <desc id="desc">arch4elish: Xiaomi Pad 5 Pro (elish) 双系统 Arch Linux ARM，兼容 CSOT / BOE 两种屏幕与 FPC / Goodix 两种指纹。A 槽 Android，B 槽 Arch Linux + Denial 桌面。由 NekoMake 组织维护。</desc>
+
+  <defs>
+    <!-- NekoMake avatar palette: soft lavender wash behind the device -->
+    <radialGradient id="wash" cx="0.62" cy="0.45" r="0.45">
+      <stop offset="0" stop-color="#9C83AA" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#9C83AA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F2639"/>
+      <stop offset="1" stop-color="#1C1622"/>
+    </linearGradient>
+    <clipPath id="screenClip">
+      <rect x="702" y="48" width="166" height="268" rx="10"/>
+    </clipPath>
+  </defs>
+
+  <!-- Background: deep plum (dark in both GitHub themes) -->
+  <rect width="1200" height="360" rx="24" fill="#241D2B"/>
+  <rect width="1200" height="360" rx="24" fill="url(#wash)"/>
+
+  <!-- ===== Title block ===== -->
+  <g id="title-block" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+    <text x="64" y="78" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace"
+          font-size="17" letter-spacing="2.5" fill="#B9A3C9">NEKOMAKE · ARCH LINUX ARM · AARCH64</text>
+
+    <text x="60" y="156" font-size="78" font-weight="700" fill="#1793D1">arch</text>
+    <text x="238" y="156" font-size="78" font-weight="700" fill="#F5EEF7">4elish</text>
+
+    <text x="64" y="200" font-size="23" fill="#EDE4F2">Xiaomi Pad 5 Pro 12.4（elish）双系统 Arch Linux ARM</text>
+    <text x="64" y="230" font-size="19" fill="#B9A3C9">A 槽保留 Android，B 槽运行 Arch Linux + Denial 桌面</text>
+
+    <g id="chips" font-size="16" fill="#EDE4F2">
+      <rect x="64" y="262" width="124" height="34" rx="17" fill="none" stroke="#9C83AA" stroke-width="1.5"/>
+      <text x="126" y="284" text-anchor="middle">A/B 双系统</text>
+      <rect x="198" y="262" width="124" height="34" rx="17" fill="none" stroke="#9C83AA" stroke-width="1.5"/>
+      <text x="260" y="284" text-anchor="middle">Denial 桌面</text>
+      <rect x="332" y="262" width="112" height="34" rx="17" fill="none" stroke="#9C83AA" stroke-width="1.5"/>
+      <text x="388" y="284" text-anchor="middle">GDM 登录</text>
+    </g>
+
+    <text x="64" y="334" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace"
+          font-size="16" fill="#8E7C9B">github.com/NekoMake/arch4elish</text>
+  </g>
+
+  <!-- ===== Device (Xiaomi Pad 5 Pro, native 1600x2560 portrait panel) ===== -->
+  <g id="device">
+    <rect x="690" y="36" width="190" height="292" rx="18" fill="#0F0B14" stroke="#9C83AA" stroke-width="2"/>
+    <rect x="702" y="48" width="166" height="268" rx="10" fill="url(#screen)"/>
+
+    <g clip-path="url(#screenClip)">
+      <!-- Arch Linux logo (Simple Icons, CC0) -->
+      <path transform="translate(735 84) scale(4.1)" fill="#1793D1" d="M11.39.605C10.376 3.092 9.764 4.72 8.635 7.132c.693.734 1.543 1.589 2.923 2.554-1.484-.61-2.496-1.224-3.252-1.86C6.86 10.842 4.596 15.138 0 23.395c3.612-2.085 6.412-3.37 9.021-3.862a6.61 6.61 0 01-.171-1.547l.003-.115c.058-2.315 1.261-4.095 2.687-3.973 1.426.12 2.534 2.096 2.478 4.409a6.52 6.52 0 01-.146 1.243c2.58.505 5.352 1.787 8.914 3.844-.702-1.293-1.33-2.459-1.929-3.57-.943-.73-1.926-1.682-3.933-2.713 1.38.359 2.367.772 3.137 1.234-6.09-11.334-6.582-12.84-8.67-17.74zM22.898 21.36v-.623h-.234v-.084h.562v.084h-.234v.623h.331v-.707h.142l.167.5.034.107a2.26 2.26 0 01.038-.114l.17-.493H24v.707h-.091v-.593l-.206.593h-.084l-.205-.602v.602h-.091"/>
+
+      <!-- GDM login row -->
+      <rect x="724" y="218" width="122" height="30" rx="15" fill="#3A2F44"/>
+      <circle cx="741" cy="233" r="7" fill="#B9A3C9"/>
+      <rect x="756" y="228" width="72" height="10" rx="5" fill="#6B5A78"/>
+
+      <!-- slot bar: A dim, B active -->
+      <rect x="724" y="268" width="122" height="36" rx="10" fill="#3A2F44"/>
+      <rect x="785" y="270" width="59" height="32" rx="8" fill="#9C83AA"/>
+      <text x="754" y="292" text-anchor="middle" font-size="16" font-weight="700" fill="#8E7C9B"
+            font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">A</text>
+      <text x="814" y="292" text-anchor="middle" font-size="16" font-weight="700" fill="#241D2B"
+            font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">B</text>
+    </g>
+  </g>
+
+  <!-- connector -->
+  <path d="M886 150 H 908" stroke="#8E7C9B" stroke-width="2" stroke-dasharray="4 5"/>
+
+  <!-- ===== Compatible hardware panel ===== -->
+  <g id="compat" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+    <rect x="908" y="48" width="228" height="264" rx="16" fill="#2F2639" stroke="#9C83AA" stroke-opacity="0.6" stroke-width="1.5"/>
+
+    <text x="930" y="82" font-size="15" letter-spacing="2" fill="#B9A3C9">兼容硬件</text>
+    <text x="930" y="110" font-size="18" font-weight="700" fill="#F5EEF7">Xiaomi Pad 5 Pro 12.4</text>
+    <text x="930" y="130" font-size="14" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">elish · sm8250</text>
+
+    <!-- screen variants -->
+    <text x="930" y="168" font-size="16" fill="#B9A3C9">屏幕</text>
+    <rect x="982" y="148" width="70" height="28" rx="14" fill="#9C83AA"/>
+    <text x="1017" y="167" text-anchor="middle" font-size="15" font-weight="700" fill="#241D2B">CSOT</text>
+    <rect x="1058" y="148" width="70" height="28" rx="14" fill="#9C83AA"/>
+    <text x="1093" y="167" text-anchor="middle" font-size="15" font-weight="700" fill="#241D2B">BOE</text>
+
+    <!-- fingerprint variants -->
+    <text x="930" y="212" font-size="16" fill="#B9A3C9">指纹</text>
+    <rect x="982" y="192" width="70" height="28" rx="14" fill="#FEF3F1"/>
+    <text x="1017" y="211" text-anchor="middle" font-size="15" font-weight="700" fill="#241D2B">FPC</text>
+    <rect x="1058" y="192" width="70" height="28" rx="14" fill="#FEF3F1"/>
+    <text x="1093" y="211" text-anchor="middle" font-size="15" font-weight="700" fill="#241D2B">Goodix</text>
+
+    <text x="930" y="250" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace"
+          font-size="14" fill="#8E7C9B">qbootctl set_active b</text>
+
+    <!-- NekoMake mark -->
+    <g transform="translate(930 270)">
+      <path d="M0 10 L3 0 L11 6 Q16 3 21 6 L29 0 L32 10 Q32 26 16 26 Q0 26 0 10 Z" fill="#FEF3F1"/>
+      <circle cx="11" cy="14" r="1.7" fill="#241D2B"/>
+      <circle cx="21" cy="14" r="1.7" fill="#241D2B"/>
+      <text x="42" y="20" font-size="18" font-weight="700" fill="#FEF3F1" letter-spacing="0.5">NekoMake</text>
+    </g>
+  </g>
+</svg>

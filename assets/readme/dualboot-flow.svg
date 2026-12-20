@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="300" viewBox="0 0 1200 300"
+     role="img" aria-labelledby="title desc">
+  <title id="title">arch4elish 双系统安装流程</title>
+  <desc id="desc">四步流程：1 主机构建镜像 kupferbootstrap image build；2 fastboot 刷入 B 槽，A 槽 Android 不动；3 开机经 Plymouth 与 GDM 登录进入 Denial 桌面；4 用 qbootctl set_active 在 Android 与 Arch Linux 之间切换。</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#8E7C9B"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="300" rx="24" fill="#241D2B"/>
+
+  <g id="steps" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+    <!-- step 1 -->
+    <g transform="translate(64 56)">
+      <rect width="244" height="150" rx="16" fill="#2F2639" stroke="#9C83AA" stroke-opacity="0.5" stroke-width="1.5"/>
+      <text x="24" y="42" font-size="16" font-weight="700" fill="#9C83AA" letter-spacing="1">STEP 1</text>
+      <text x="24" y="74" font-size="22" font-weight="700" fill="#F5EEF7">主机构建镜像</text>
+      <text x="24" y="108" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace" fill="#B9A3C9">kupferbootstrap image build</text>
+      <text x="24" y="132" font-size="15" fill="#8E7C9B">需要 sudo；产物为 .img</text>
+    </g>
+    <path d="M324 131 H 352" stroke="#8E7C9B" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- step 2 -->
+    <g transform="translate(360 56)">
+      <rect width="244" height="150" rx="16" fill="#2F2639" stroke="#9C83AA" stroke-opacity="0.5" stroke-width="1.5"/>
+      <text x="24" y="42" font-size="16" font-weight="700" fill="#9C83AA" letter-spacing="1">STEP 2</text>
+      <text x="24" y="74" font-size="22" font-weight="700" fill="#F5EEF7">刷入 B 槽</text>
+      <text x="24" y="108" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace" fill="#B9A3C9">fastboot flash boot_b</text>
+      <text x="24" y="132" font-size="15" fill="#8E7C9B">A 槽 Android 完全不动</text>
+    </g>
+    <path d="M620 131 H 648" stroke="#8E7C9B" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- step 3 -->
+    <g transform="translate(656 56)">
+      <rect width="244" height="150" rx="16" fill="#2F2639" stroke="#9C83AA" stroke-opacity="0.5" stroke-width="1.5"/>
+      <text x="24" y="42" font-size="16" font-weight="700" fill="#9C83AA" letter-spacing="1">STEP 3</text>
+      <text x="24" y="74" font-size="22" font-weight="700" fill="#F5EEF7">开机登录</text>
+      <text x="24" y="108" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace" fill="#B9A3C9">Plymouth → GDM → Denial</text>
+      <text x="24" y="132" font-size="15" fill="#8E7C9B">默认终端 kitty，shell 为 fish</text>
+    </g>
+    <path d="M916 131 H 944" stroke="#8E7C9B" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- step 4 -->
+    <g transform="translate(952 56)">
+      <rect width="184" height="150" rx="16" fill="#2F2639" stroke="#9C83AA" stroke-opacity="0.5" stroke-width="1.5"/>
+      <text x="24" y="42" font-size="16" font-weight="700" fill="#9C83AA" letter-spacing="1">STEP 4</text>
+      <text x="24" y="74" font-size="22" font-weight="700" fill="#F5EEF7">随时切换</text>
+      <text x="24" y="108" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace" fill="#B9A3C9">qbootctl set_active</text>
+      <text x="24" y="132" font-size="15" fill="#8E7C9B">a = Android · b = Arch</text>
+    </g>
+
+    <!-- slot bar -->
+    <g id="slot-bar" transform="translate(64 236)">
+      <text x="0" y="24" font-size="16" fill="#B9A3C9">A/B 槽位</text>
+      <rect x="112" y="0" width="300" height="36" rx="12" fill="#3A2F44"/>
+      <rect x="412" y="0" width="352" height="36" rx="12" fill="#9C83AA"/>
+      <text x="262" y="24" text-anchor="middle" font-size="16" fill="#8E7C9B">A · Android（原厂）</text>
+      <text x="588" y="24" text-anchor="middle" font-size="16" font-weight="700" fill="#241D2B">B · Arch Linux ARM（本仓库）</text>
+      <text x="788" y="24" font-size="14" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">分区：sda35 esp · sda36 linux</text>
+    </g>
+  </g>
+</svg>

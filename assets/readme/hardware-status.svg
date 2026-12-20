@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="560" viewBox="0 0 1200 560"
+     role="img" aria-labelledby="title desc">
+  <title id="title">arch4elish 硬件支持状态</title>
+  <desc id="desc">Xiaomi Pad 5 Pro 12.4 在 arch4elish 上的硬件状态：可用——触摸屏（CSOT/BOE）、120Hz、自动旋转、扬声器、WiFi、蓝牙、USB 网络、充电、PD 快充、充电控制面板、时钟恢复、FPC 指纹、双摄 RAW、开机画面、GDM、Denial；部分可用——Goodix 指纹待验收、GDM 指纹登录未测；不可用——震动马达未贴装、内置麦克风、相机 3A、睡眠挂起。</desc>
+
+  <!-- Background: deep plum (NekoMake palette), works on both GitHub themes -->
+  <rect width="1200" height="560" rx="24" fill="#241D2B"/>
+
+  <g id="heading" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+    <text x="64" y="66" font-size="30" font-weight="700" fill="#F5EEF7">硬件支持状态</text>
+    <text x="64" y="94" font-size="16" fill="#B9A3C9">Xiaomi Pad 5 Pro 12.4 · 内核 linux-sm8250 7.2.0-13 · B 槽实机验证（CSOT 屏 / FPC 指纹）</text>
+
+    <!-- legend -->
+    <g font-size="16" fill="#EDE4F2">
+      <circle cx="836" cy="58" r="7" fill="#86C59A"/><text x="850" y="64">可用</text>
+      <circle cx="916" cy="58" r="7" fill="#E3B863"/><text x="930" y="64">部分可用</text>
+      <circle cx="1036" cy="58" r="7" fill="#E08A8A"/><text x="1050" y="64">不可用 / 缺失</text>
+    </g>
+  </g>
+
+  <!-- ===== Cards: 3 columns x 2 rows ===== -->
+  <g id="cards" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+
+    <!-- Row 1 -->
+    <g id="display" transform="translate(64 124)">
+      <rect width="336" height="200" rx="16" fill="#2F2639"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#B9A3C9">显示与交互</text>
+      <circle cx="30" cy="74" r="6" fill="#86C59A"/><text x="48" y="80" font-size="18" fill="#F5EEF7">触摸屏 · CSOT / BOE 两种面板</text>
+      <circle cx="30" cy="110" r="6" fill="#86C59A"/><text x="48" y="116" font-size="18" fill="#F5EEF7">120Hz 刷新 · 横屏输出</text>
+      <circle cx="30" cy="146" r="6" fill="#86C59A"/><text x="48" y="152" font-size="18" fill="#F5EEF7">自动旋转 · 光线感应</text>
+      <circle cx="30" cy="178" r="6" fill="#E08A8A"/><text x="48" y="184" font-size="18" fill="#F5EEF7">震动马达 <tspan fill="#8E7C9B">本机未贴装</tspan></text>
+    </g>
+
+    <g id="audio" transform="translate(432 124)">
+      <rect width="336" height="200" rx="16" fill="#2F2639"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#B9A3C9">音频</text>
+      <circle cx="30" cy="74" r="6" fill="#86C59A"/><text x="48" y="80" font-size="18" fill="#F5EEF7">八单元扬声器 <tspan fill="#8E7C9B">压缩 / 限幅保护</tspan></text>
+      <circle cx="30" cy="110" r="6" fill="#86C59A"/><text x="48" y="116" font-size="18" fill="#F5EEF7">音量百分比映射 <tspan fill="#8E7C9B">滑块 / wpctl</tspan></text>
+      <circle cx="30" cy="146" r="6" fill="#E08A8A"/><text x="48" y="152" font-size="18" fill="#F5EEF7">内置麦克风 <tspan fill="#8E7C9B">采集为满幅噪声</tspan></text>
+    </g>
+
+    <g id="connect" transform="translate(800 124)">
+      <rect width="336" height="200" rx="16" fill="#2F2639"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#B9A3C9">连接</text>
+      <circle cx="30" cy="74" r="6" fill="#86C59A"/><text x="48" y="80" font-size="18" fill="#F5EEF7">WiFi <tspan fill="#8E7C9B">开机自动修复 MAC</tspan></text>
+      <circle cx="30" cy="110" r="6" fill="#86C59A"/><text x="48" y="116" font-size="18" fill="#F5EEF7">蓝牙 <tspan fill="#8E7C9B">开机自动修复 MAC</tspan></text>
+      <circle cx="30" cy="146" r="6" fill="#86C59A"/><text x="48" y="152" font-size="18" fill="#F5EEF7">USB 网络 <tspan fill="#8E7C9B">ssh user@172.16.42.1</tspan></text>
+    </g>
+
+    <!-- Row 2 -->
+    <g id="power" transform="translate(64 344)">
+      <rect width="336" height="200" rx="16" fill="#2F2639"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#B9A3C9">电源与充电</text>
+      <circle cx="30" cy="74" r="6" fill="#86C59A"/><text x="48" y="80" font-size="18" fill="#F5EEF7">SMB5 充电 · 双电芯</text>
+      <circle cx="30" cy="110" r="6" fill="#86C59A"/><text x="48" y="116" font-size="18" fill="#F5EEF7">PD 9V 快充 <tspan fill="#8E7C9B">电荷泵自动开启</tspan></text>
+      <circle cx="30" cy="146" r="6" fill="#86C59A"/><text x="48" y="152" font-size="18" fill="#F5EEF7">充电控制面板 <tspan fill="#8E7C9B">SC8551 双泵 / PPS</tspan></text>
+      <circle cx="30" cy="178" r="6" fill="#E08A8A"/><text x="48" y="184" font-size="18" fill="#F5EEF7">睡眠 / 挂起 <tspan fill="#8E7C9B">电源键仅熄屏</tspan></text>
+    </g>
+
+    <g id="biometric" transform="translate(432 344)">
+      <rect width="336" height="200" rx="16" fill="#2F2639"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#B9A3C9">生物识别与相机</text>
+      <circle cx="30" cy="74" r="6" fill="#86C59A"/><text x="48" y="80" font-size="18" fill="#F5EEF7">指纹 · FPC <tspan fill="#8E7C9B">录入 / 识别已验证</tspan></text>
+      <circle cx="30" cy="110" r="6" fill="#E3B863"/><text x="48" y="116" font-size="18" fill="#F5EEF7">指纹 · Goodix <tspan fill="#8E7C9B">待实机验收</tspan></text>
+      <circle cx="30" cy="146" r="6" fill="#86C59A"/><text x="48" y="152" font-size="18" fill="#F5EEF7">双摄 RAW 抓帧 <tspan fill="#8E7C9B">libcamera</tspan></text>
+      <circle cx="30" cy="178" r="6" fill="#E08A8A"/><text x="48" y="184" font-size="18" fill="#F5EEF7">相机 3A / 门户授权 <tspan fill="#8E7C9B">待适配</tspan></text>
+    </g>
+
+    <g id="boot" transform="translate(800 344)">
+      <rect width="336" height="200" rx="16" fill="#2F2639"/>
+      <text x="24" y="38" font-size="18" font-weight="700" fill="#B9A3C9">启动与桌面</text>
+      <circle cx="30" cy="74" r="6" fill="#86C59A"/><text x="48" y="80" font-size="18" fill="#F5EEF7">Plymouth 开机画面</text>
+      <circle cx="30" cy="110" r="6" fill="#86C59A"/><text x="48" y="116" font-size="18" fill="#F5EEF7">GDM 登录 → Denial 桌面</text>
+      <circle cx="30" cy="146" r="6" fill="#86C59A"/><text x="48" y="152" font-size="18" fill="#F5EEF7">无 RTC 时钟恢复 + NTP</text>
+      <circle cx="30" cy="178" r="6" fill="#E3B863"/><text x="48" y="184" font-size="18" fill="#F5EEF7">指纹登录 GDM <tspan fill="#8E7C9B">未测试</tspan></text>
+    </g>
+  </g>
+</svg>
