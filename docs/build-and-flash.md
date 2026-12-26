@@ -33,7 +33,7 @@ kupferbootstrap/      kupferbootstrap 源（本仓自带 fork；image/uefi.py �
   src/kupferbootstrap/image/uefi.py  UEFI 素材下载校验、DTB/grub.cfg/模块解析
   src/kupferbootstrap/image/image.py root.img + FAT32 esp.img + uefi.img 构建
 BOOT-SPLASH.md        开机画面（Plymouth elish-splash）构建参数与实现
-../kShimC4elish/      相邻仓库：kShim fork、设备端重打包工具与 Magisk/KernelSU 模块源码
+kShimC4elish/         仓库内配套仓库（.gitignore 忽略，手动 clone）：kShim fork、设备端重打包工具与 Magisk/KernelSU 模块源码
 ```
 
 注意：`kupferbootstrap` 实际读取的是 `~/.cache/kupfer/pkgbuilds/`，**不是**本仓库的 `pkgbuilds/`。本地改完 `pkgbuilds/` 后必须手动同步过去（见下文）。**同步时不要使用 `rsync --delete`**：缓存里还存放 kupfer 下载的源码 tarball（例如 `qsee-supplicant-0.1.1.tar.gz`），带 `--delete` 会把它们删掉并导致后续构建失败。
@@ -46,7 +46,7 @@ BOOT-SPLASH.md        开机画面（Plymouth elish-splash）构建参数与实�
 - 构建主机：Linux（推荐 Arch Linux；其他发行版需要 Docker）。至少预留 ~30 GB 磁盘（chroot、ccache、8 GB 级镜像）与足够内存。
 - 一台能通过 USB 连接设备的电脑，安装 `adb` / `fastboot`，设备已开启 USB 调试并授权本机。
 - 私有文件提取需要设备处于 Android 模式；如果当前在 Linux，先切回 Android（模块按钮 / KernelSU WebUI / Linux `elish-next-boot request android`）。
-- 构建 UEFI 镜像还需要相邻的 `kShimC4elish` 仓库（或通过 `--module-dir` / `ELISH_MODULE_DIR` 提供模块 zip）。UEFI 素材 `boot-elish.img` 与 `BOOTAA64.EFI` 会按固定 commit + SHA256 自动下载并缓存到 `~/.cache/kupfer/images/uefi-src/`。
+- 构建 UEFI 镜像还需要 `kShimC4elish` 仓库：推荐直接 clone 到本仓库内（`kShimC4elish/`，已被 `.gitignore` 忽略），也兼容相邻 `../kShimC4elish`，或通过 `--module-dir` / `ELISH_MODULE_DIR` 提供模块 zip。模块构建脚本会自动下载并校验固定版本的 NT36523 触摸固件，不需要先构建 arch4elish 的固件包。UEFI 素材 `boot-elish.img` 与 `BOOTAA64.EFI` 会按固定 commit + SHA256 自动下载并缓存到 `~/.cache/kupfer/images/uefi-src/`。
 
 ### 1. 主机依赖
 
@@ -68,6 +68,9 @@ sudo usermod -aG docker "$USER"
 ```sh
 git clone https://github.com/NekoMake/arch4elish.git
 cd arch4elish
+
+# 配套的 kShim 模块源码放在仓库内，已被 .gitignore 忽略（不要求与主仓库同名或相邻）
+git clone https://github.com/NekoMake/kShimC4elish.git kShimC4elish
 
 # 用本仓库自带的 kupferbootstrap fork 创建虚拟环境
 python3 -m venv kbs-venv
@@ -283,12 +286,12 @@ sudo -E env "PATH=$PATH" kupferbootstrap image build
 
 - 不带 Plymouth 开机动画：`sudo -E env "PATH=$PATH" kupferbootstrap image build nosplash`（产物同名，注意先备份或改名旧镜像）。
 - 设备变体名会体现在产物文件名里（如 `...-csot-goodix-...`、`...-boe-fpc-...`）；以下示例以 `csot-fpc` 为准。
-- 可用参数：`--esp-size-mb N`（默认 320，允许 260–476）、`--module-dir DIR`（模块 zip 所在目录，默认从相邻 `../kShimC4elish/out/module` 或 `ELISH_MODULE_DIR` 查找）、`--rootfs-overlay DIR`（仓库根或 `rootfs/` 目录，默认自动探测）。
+- 可用参数：`--esp-size-mb N`（默认 320，允许 260–476）、`--module-dir DIR`（模块 zip 所在目录，默认按 `ELISH_MODULE_DIR` → `KSHIM_ROOT/out/module` → 仓库内 `kShimC4elish/out/module` → 相邻 `../kShimC4elish/out/module` → `~/.cache/kupfer/images/module` 查找；Docker wrapper 会把仓库外目录只读挂载到 `/elish-module`）、`--rootfs-overlay DIR`（仓库根或 `rootfs/` 目录，默认自动探测）。
 - 构建过程：kupferbootstrap 在 Docker chroot 内用 pacman 安装 `device-sm8250-xiaomi-elish-csot-fpc`、`flavour-denial` 及依赖包，并自动叠加仓库 `rootfs/`，生成：
   - `...-root.img`：ext4 文件系统，LABEL=`kupfer_root`，约 7.62 GiB，直接 `fastboot flash linux`；不含 `/boot` 启动文件（首启 initramfs 的 `rootfsresize` 自动扩到整个 `linux` 分区）；
   - `...-esp.img`：FAT32（4096 B 逻辑扇区，label `ESP`，默认 320 MiB），直接 `fastboot flash esp`；包含 `EFI/BOOT/BOOTAA64.EFI`（GRUB）、按设备变体生成的 `EFI/BOOT/grub.cfg`、`Image`（未压缩内核）、`elish-<变体>.dtb`（CSOT/BOE/FPC/Goodix 对应设备包 DTB）、`initramfs-linux.img`；
   - `...-uefi.img`：固定版本的 `boot-elish.img`（UEFI BootShim + FD，约 1.1 MB），用于 Linux 单系统（刷 `boot_b`）或需要独立 UEFI 启动镜像的场景；Android 双系统模块流程不需要单独刷它；
-  - `elish-uefi-boot-{magisk,ksu}-v*.zip`：从相邻 `kShimC4elish` 仓库复制过来的 Magisk / KernelSU 模块包，安装后在设备上把当前活动槽原厂 boot 修补为「Android + kShim + UEFI」合体镜像；
+  - `elish-uefi-boot-{magisk,ksu}-v*.zip`：从 `kShimC4elish` 仓库复制过来的 Magisk / KernelSU 模块包，安装后在设备上把当前活动槽原厂 boot 修补为「Android + kShim + UEFI」合体镜像；
   - `SHA256SUMS`：上述全部产物的校验和。
 - `full.img` 与旧 `boot.img` 不再默认产出；`image flash` / `image boot` 子命令已移除，kupferbootstrap 只负责构建。
 - 首次构建耗时较长（要编译内核、libfprint-goodixqsee、qsee-supplicant、本地重打包的 pipewire-pulse/wireplumber/libpulse 等）；后续有 ccache/本地仓库会快很多。
@@ -305,7 +308,7 @@ sudo -E env "PATH=$PATH" kupferbootstrap image build
 
 也可先手动执行 `tools/fetch-uefi-assets.sh` 下载（支持 `GHPROXY` 与 `gh api` 回退）。`boot-elish.img` 内嵌的 DTB 是 Mu-Silicium 参考 DTB（CSOT 面板）；lgs3137 对 CSOT/BOE 均使用同一 UEFI 镜像，面板差异由 ESP 中 GRUB 加载的 `elish-<变体>.dtb` 决定。**BOE 复用同一 UEFI DTB 尚未在 BOE 实机验证**，首次使用需单独测试。
 
-合体 BOOT 的设备端工具与模块源码位于相邻仓库 `../kShimC4elish`（fork 自 `lgs3137/kShimC4elish` commit `9511ff5`）。修改模块后执行 `scripts/build_module.sh` 生成 `out/module/elish-uefi-boot-{magisk,ksu}-*.zip`，再重新 `image build` 或复制到 `~/.cache/kupfer/images/`。
+合体 BOOT 的设备端工具与模块源码位于仓库内 `kShimC4elish/`（fork 自 `lgs3137/kShimC4elish` commit `9511ff5`；也兼容相邻 `../kShimC4elish`）。修改模块后执行 `kShimC4elish/scripts/build_module.sh` 生成 `kShimC4elish/out/module/elish-uefi-boot-{magisk,ksu}-*.zip`，再重新 `image build` 或复制到 `~/.cache/kupfer/images/`。该脚本可独立运行：触摸固件按 `--firmware-dir` / `ELISH_FIRMWARE_DIR` → 本地 kupfer 固件缓存 → 固定 commit 的公开 tarball（自动下载并校验 SHA256 到 `build/firmware/`）顺序获取。
 
 ### 单包构建与缓存
 

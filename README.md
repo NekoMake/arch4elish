@@ -37,7 +37,7 @@
 - 一台 Xiaomi Pad 5 Pro 12.4（CSOT 或 BOE），已解锁 bootloader 并分好 `linux` / `esp` 分区；Android 侧已 root（Magisk 或 KernelSU）
 - 一台 Linux 构建主机，装有 Docker、Python、adb 与 `kupferbootstrap`（本仓库 `kupferbootstrap/` 为构建所用的 fork）
 - 设备私有文件：指纹 TA 与 hexagonfs 固件用 `tools/pull-android-files.sh` 从已连接的 Android 槽拉取；字体 JetBrains Maple Mono 另行下载（这些文件**不随仓库分发**）
-- 合体启动模块源码位于相邻仓库 `kShimC4elish`（fork 自 `lgs3137/kShimC4elish`），或通过 `ELISH_MODULE_DIR` / `--module-dir` 指定已构建的模块 zip
+- 合体启动模块源码位于本仓库内的 `kShimC4elish/`（已加入 `.gitignore`，clone 本仓库后在其中再 clone 一份 `NekoMake/kShimC4elish`，fork 自 `lgs3137/kShimC4elish`），也兼容相邻 `../kShimC4elish`，或用 `ELISH_MODULE_DIR` / `--module-dir` 指定已构建的模块 zip
 
 完整从零构建教程（主机依赖、kupferbootstrap 配置、PKGBUILD 缓存同步、私有文件提取、UEFI 镜像构建与刷机）见 [docs/build-and-flash.md](docs/build-and-flash.md)；私有文件路径与提取方法见 [docs/build-and-flash.md › 获取设备私有文件](docs/build-and-flash.md#获取设备私有文件字体--qualcomm-固件--ta)。
 

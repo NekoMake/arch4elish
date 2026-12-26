@@ -15,7 +15,7 @@
   `gnome-shell` / `mutter` 51.x 与 Denial；登录后进入 `denial.desktop`。
 - 设备变体：屏幕 **CSOT / BOE** × 指纹 **FPC / Goodix**，共四种设备包组合；
   选错面板会黑屏，选错指纹会不可用。
-- 启动链组件：相邻仓库 `../kShimC4elish`（fork 自 `lgs3137/kShimC4elish`）提供 kShim 运行时、boot 重打包工具和 Magisk / KernelSU 模块源码；UEFI 素材固定自 `lgs3137/xiaomi-elish-linux` commit `84a638e`（`boot-elish.img` 与 GRUB `BOOTAA64.EFI`）。
+- 启动链组件：本仓库内 `kShimC4elish/`（被 `.gitignore` 忽略，手动 clone `NekoMake/kShimC4elish`，fork 自 `lgs3137/kShimC4elish`；也兼容相邻 `../kShimC4elish`）提供 kShim 运行时、boot 重打包工具和 Magisk / KernelSU 模块源码；UEFI 素材固定自 `lgs3137/xiaomi-elish-linux` commit `84a638e`（`boot-elish.img` 与 GRUB `BOOTAA64.EFI`）。
 - 镜像产物：`kupferbootstrap image build` 生成 `root.img`、FAT32 `esp.img`、`uefi.img`、模块 zip 和 `SHA256SUMS`，并自动叠加仓库 `rootfs/`；不再默认产出 `full.img`/旧 `boot.img`，`image flash`/`image boot` 已移除。
 
 启动链：
@@ -127,7 +127,7 @@ linux       ext4，LABEL=kupfer_root（root.img，约 7.62 GiB 起）
 | `tools/audio/` | 音频包同步与实机验证脚本（`sync-package.py`、`verify-playback.sh` 等） |
 | `tools/fingerprint/` | FPC QSEE 探针、客户端与 mock 测试 |
 | `kupferbootstrap/` | 本仓库自带的 kupferbootstrap fork（`download_file` 重试加固；`src/kupferbootstrap/image/{image.py,uefi.py}` 负责 ESP/UEFI 镜像构建） |
-| `../kShimC4elish/` | 相邻仓库：kShim fork、请求页实现、`elish-boot-repack` 与 Magisk/KernelSU 模块源码（构建产物不入库） |
+| `kShimC4elish/` | 本仓库内被忽略的配套仓库（手动 clone）：kShim fork、请求页实现、`elish-boot-repack` 与 Magisk/KernelSU 模块源码（构建产物不入库）；兼容旧布局 `../kShimC4elish/` |
 | `docs/` | 构建/刷机、桌面、硬件、排查、调研与发布稿 |
 | `TODO.md` | 进度、实机验证记录与待办（唯一进度跟踪文件） |
 | `BOOT-SPLASH.md` | Plymouth 开机画面的构建参数、体积约束与验证 |
@@ -151,8 +151,8 @@ linux       ext4，LABEL=kupfer_root（root.img，约 7.62 GiB 起）
   数据）、`pkgbuilds/firmware/sm8250-xiaomi-elish/fpcenu.*`（TA）。用
   `tools/pull-android-files.sh --dry-run` 先检查，再从 **Android 槽**拉取；
   拉取脚本不会 `git add/commit`。
-- UEFI 素材与模块 zip 不提交：`~/.cache/kupfer/images/uefi-src/`、`../kShimC4elish/out/`、
-  `../kShimC4elish/build/` 都是下载/构建缓存；只把来源、commit、SHA256 和构建脚本
+- UEFI 素材与模块 zip 不提交：`~/.cache/kupfer/images/uefi-src/`、`kShimC4elish/out/`、
+  `kShimC4elish/build/` 都是下载/构建缓存；只把来源、commit、SHA256 和构建脚本
   记录在文档与源码中。
 
 ## 4. 构建链
@@ -182,9 +182,12 @@ rsync -a --exclude='.git' ./pkgbuilds/ ~/.cache/kupfer/pkgbuilds/
 - 镜像里的默认用户名是 `user`，密码由本地配置决定，不要沿用示例或公开值。
 - 构建/发布前确认私有文件就位（`fpcenu.mdt`、`socinfo/soc_id`、
   `sensors/registry`、`sns_reg.conf`；字体可选但推荐）。
-- 需要相邻 `../kShimC4elish/out/module/elish-uefi-boot-{magisk,ksu}-*.zip`，或用
-  `--module-dir` / `ELISH_MODULE_DIR` / `KSHIM_ROOT` 指定模块 zip 目录；UEFI 素材
-  会按固定 commit + SHA256 自动下载到 `~/.cache/kupfer/images/uefi-src/`。
+- 需要在仓库内 `kShimC4elish/out/module/elish-uefi-boot-{magisk,ksu}-*.zip`
+  （先 `git clone https://github.com/NekoMake/kShimC4elish.git kShimC4elish` 再
+  `kShimC4elish/scripts/build_module.sh`），或用 `--module-dir` / `ELISH_MODULE_DIR` /
+  `KSHIM_ROOT` 指定模块 zip 目录（也兼容相邻 `../kShimC4elish`）；Docker wrapper 会把
+  仓库外解析到的模块目录只读挂载到 `/elish-module`；UEFI 素材会按固定 commit + SHA256
+  自动下载到 `~/.cache/kupfer/images/uefi-src/`。
 
 ### 常用命令
 
@@ -277,7 +280,7 @@ python3 tools/audio/sync-package.py --check
 bash -n tools/fetch-uefi-assets.sh pkgbuilds/boot/android-bootimg-updater/update-bootimg.sh
 shellcheck <script.sh>          # 若主机已安装
 python3 -m py_compile rootfs/usr/local/bin/elish-next-boot kupferbootstrap/src/kupferbootstrap/image/{image,uefi,cli}.py
-# 相邻 kShimC4elish：tests/test_repack.py / test_request.py / test_pack.py
+# kShimC4elish（仓库内，已忽略）：tests/test_repack.py / test_request.py / test_pack.py
 
 # PKGBUILD 校验和与构建（先 rsync 缓存）
 rsync -a --exclude='.git' ./pkgbuilds/ ~/.cache/kupfer/pkgbuilds/
