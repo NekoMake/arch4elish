@@ -908,11 +908,10 @@ index 9b06a69d3..27852e07b 100644
  		dev_info(scm->dev, "qseecom: untested machine, skipping\n");
  		return 0;
 diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
-index 2caadbbcf..b071ef3aa 100644
 --- a/drivers/soc/qcom/Kconfig
 +++ b/drivers/soc/qcom/Kconfig
-@@ -59,8 +59,16 @@ config QCOM_KRYO_L2_ACCESSORS
- 	depends on (ARCH_QCOM || COMPILE_TEST) && ARM64
+@@ -303,8 +303,16 @@
+ 	depends on ARM64
  
  config QCOM_MDT_LOADER
 -	tristate
@@ -927,8 +926,8 @@ index 2caadbbcf..b071ef3aa 100644
 +	  secure environment select this; it is also user-selectable so that
 +	  it can be built for a consumer that only needs the parsing.
  
- config QCOM_OCMEM
- 	tristate "Qualcomm On Chip Memory (OCMEM) driver"
+ config QCOM_PDR_HELPERS
+ 	tristate
 diff --git a/drivers/soc/qcom/mdt_loader.c b/drivers/soc/qcom/mdt_loader.c
 --- a/drivers/soc/qcom/mdt_loader.c
 +++ b/drivers/soc/qcom/mdt_loader.c

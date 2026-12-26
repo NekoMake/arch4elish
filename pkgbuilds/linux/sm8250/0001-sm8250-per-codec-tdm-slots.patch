@@ -1,29 +1,43 @@
 --- a/sound/soc/qcom/sm8250.c
 +++ b/sound/soc/qcom/sm8250.c
-@@ -19,7 +19,46 @@
- #define MI2S_BCLK_RATE		1536000
- #define TDM_BCLK_RATE		12288000
+@@ -10,6 +10,7 @@
+ #include <sound/pcm_params.h>
+ #include <linux/soundwire/sdw.h>
+ #include <sound/jack.h>
++#include <sound/cs35l41.h>
+ #include <linux/input-event-codes.h>
+ #include "qdsp6/q6afe.h"
+ #include "common.h"
+@@ -21,6 +22,53 @@
  
  static unsigned int tdm_slot_offset[8] = {0, 4, 8, 12, 16, 20, 24, 28};
-+
+ 
 +/* elish speaker TDM link tunables.
 + *
-+ * CS35L41_SP_FRAME_RX_SLOT (0x4820) selects which ASP RX slot the amplifier
-+ * plays.  The amplifier side is derived from the device-tree node prefix
-+ * (TLH/TLL/TRH/TRL/BLH/BLL/BRH/BRL: second character L or R), because the
-+ * same i2c addresses appear on both buses with different roles.  The slot
-+ * numbers stay module parameters so a live system can be retuned with
-+ * modprobe:
++ * CS35L41_SP_FRAME_RX_SLOT (0x4820) selects the ASP RX channel slot the
++ * amplifier plays, not a TDM slot index.  The machine driver never programmed
++ * it, so every amplifier kept its power-on default (slot 0) and all eight
++ * speakers played the left channel.
++ *
++ * The speaker side is taken from the device-tree sound-name-prefix
++ * (TLH/TLL/TRH/TRL/BLH/BLL/BRH/BRL: second character L or R).  The same I2C
++ * addresses (0x40-0x43) appear on both buses with different roles, so the I2C
++ * address cannot identify the side and the DT ordering is not the layout.
++ *
++ * TDM is 8 slots x 32 bit with rx_mask=0x03 (slots 0 and 1) and the CPU
++ * channel map starts at offsets {0,4,...}; slot 0 carries the left channel and
++ * slot 1 the right channel.  The slot numbers stay module parameters so a live
++ * system can be retuned with modprobe:
 + *
 + *   modprobe snd_soc_sm8250 left_slot=0 right_slot=1
 + */
-+static int left_slot = 0;
++static int left_slot;
 +module_param(left_slot, int, 0644);
-+MODULE_PARM_DESC(left_slot, "RX slot for the left-hand amplifiers");
++MODULE_PARM_DESC(left_slot, "RX channel select for the left-hand amplifiers");
 +
 +static int right_slot = 1;
 +module_param(right_slot, int, 0644);
-+MODULE_PARM_DESC(right_slot, "RX slot for the right-hand amplifiers");
++MODULE_PARM_DESC(right_slot, "RX channel select for the right-hand amplifiers");
 +
 +static int tx_mask = 0x11;
 +module_param(tx_mask, int, 0644);
@@ -41,13 +55,14 @@
 +module_param(tdm_width, int, 0644);
 +MODULE_PARM_DESC(tdm_width, "TDM slot width in bits");
 +
-+static int amp_slot_mode = 0;
++static int amp_slot_mode;
 +module_param(amp_slot_mode, int, 0644);
 +MODULE_PARM_DESC(amp_slot_mode, "0 = left/right halves, 1 = one slot per amplifier");
- 
++
  struct sm8250_snd_data {
  	bool stream_prepared[AFE_PORT_MAX];
-@@ -68,11 +107,11 @@
+ 	struct snd_soc_card *card;
+@@ -68,11 +116,11 @@
  	int channels, slots, slot_width;
  
  	channels = params_channels(params);
@@ -62,16 +77,8 @@
  	                  slots, slot_width);
  	  if (ret < 0) {
  	          dev_err(rtd->dev, "%s: failed to set tdm slot, err:%d\n",
-@@ -169,18 +208,41 @@
- 		break;
- 	case TERTIARY_TDM_RX_0:
- 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_DSP_A;
--		snd_soc_dai_set_sysclk(cpu_dai,
-+		ret = snd_soc_dai_set_sysclk(cpu_dai,
- 			Q6AFE_LPASS_CLK_ID_TER_TDM_IBIT,
+@@ -190,12 +238,53 @@
  			TDM_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
-+		if (ret < 0)
-+			return ret;
  
  		for_each_rtd_codec_dais(rtd, j, codec_dai) {
 +			const char *prefix = codec_dai->component->name_prefix;
@@ -79,16 +86,37 @@
 +
  			ret = snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
 -			snd_soc_dai_set_sysclk(codec_dai, 0, TDM_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
-+			if (ret < 0)
+ 			if (ret < 0) {
+ 				dev_err(rtd->dev, "TDM fmt err:%d\n", ret);
+ 				return ret;
+ 			}
++			ret = snd_soc_dai_set_sysclk(codec_dai, 0, TDM_BCLK_RATE,
++						     SNDRV_PCM_STREAM_PLAYBACK);
++			if (ret < 0) {
++				dev_err(rtd->dev, "TDM codec sysclk err:%d\n", ret);
 +				return ret;
-+
-+			ret = snd_soc_dai_set_sysclk(codec_dai, 0,
-+					TDM_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
-+			if (ret < 0)
++			}
++			/*
++			 * The CS35L41 derives its system clock from a PLL that locks to
++			 * the ASP bit clock.  Only the DAI-level callback had been
++			 * called, which writes the FS monitor but leaves REFCLK_FREQ at
++			 * its 32.768 kHz power-on default, so the amplifier never
++			 * completed its power-up handshake (PUP_DONE) and every speaker
++			 * stayed muted.  Keep both calls in one pass over the codecs, as
++			 * the Intel SOF machine driver does.
++			 */
++			ret = snd_soc_component_set_sysclk(codec_dai->component,
++							   CS35L41_CLKID_SCLK, 0,
++							   TDM_BCLK_RATE,
++							   SND_SOC_CLOCK_IN);
++			if (ret < 0 && ret != -ENOTSUPP) {
++				dev_err(rtd->dev, "TDM component sysclk err:%d\n", ret);
 +				return ret;
-+
-+			/* Second prefix character encodes the speaker side:
-+			 * TL/BL prefixes are left, TR/BR prefixes are right.
++			}
++			/* The second character of the device-tree prefix encodes
++			 * the speaker side: TL/BL prefixes are left, TR/BR are
++			 * right.  Keep one slot per amplifier available through
++			 * amp_slot_mode for diagnostics.
 +			 */
 +			if (amp_slot_mode == 1)
 +				rx_slot = j;
@@ -97,13 +125,10 @@
 +			else
 +				rx_slot = right_slot;
 +			ret = snd_soc_dai_set_channel_map(codec_dai, 0, NULL, 1, &rx_slot);
- 			if (ret < 0) {
--				dev_err(rtd->dev, "TDM fmt err:%d\n", ret);
++			if (ret < 0) {
 +				dev_err(rtd->dev, "TDM channel map err:%d\n", ret);
- 				return ret;
- 			}
++				return ret;
++			}
  		}
-+
  		break;
  	case PRIMARY_TDM_RX_0:
- 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_DSP_A;

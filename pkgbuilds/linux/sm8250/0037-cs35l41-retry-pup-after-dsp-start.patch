@@ -38,11 +38,10 @@
  #include <sound/initval.h>
  #include <sound/pcm.h>
  #include <sound/pcm_params.h>
-@@ -25,6 +28,14 @@
- 
+@@ -26,6 +29,14 @@
  #include "cs35l41.h"
  
-+/*
+ /*
 + * Number of attempts for the delayed power-up retry.  The first retry runs
 + * 150 ms after the failure, the following ones back off 300/600/1200 ms, so a
 + * permanently broken amplifier is given up on after about 2.3 s.
@@ -50,28 +49,14 @@
 +#define CS35L41_PUP_RETRY_ATTEMPTS	4
 +#define CS35L41_PUP_RETRY_DELAY_MS	150
 +
- static const char * const cs35l41_supplies[CS35L41_NUM_SUPPLIES] = {
- 	"VA",
- 	"VP",
-@@ -505,6 +516,110 @@
- 	{ CS35L41_TEST_KEY_CTL, 0x00000033 },
- };
++/*
+  * elish: the runtime hibernate cycle is broken.  Once the DSP firmware is
+  * loaded and the autosuspend timer (3s) fires, the mailbox wake handshake
+  * intermittently fails ("Wake failed, re-enter hibernate: -42"), leaving the
+@@ -536,6 +547,95 @@
+ 		 pwr, irq1, pll, sp);
+ }
  
-+/* Record what the amplifier looked like when the power-up handshake timed out. */
-+static void cs35l41_pup_diag(struct cs35l41_private *cs35l41)
-+{
-+	unsigned int pwr = 0, irq1 = 0, pll = 0, sp = 0;
-+
-+	regmap_read(cs35l41->regmap, CS35L41_PWR_CTRL1, &pwr);
-+	regmap_read(cs35l41->regmap, CS35L41_IRQ1_STATUS1, &irq1);
-+	regmap_read(cs35l41->regmap, CS35L41_PLL_CLK_CTRL, &pll);
-+	regmap_read(cs35l41->regmap, CS35L41_SP_FORMAT, &sp);
-+
-+	dev_info(cs35l41->dev,
-+		 "PUP timed out: PWR_CTRL1=0x%08x IRQ1_STATUS1=0x%08x PLL_CLK_CTRL=0x%08x SP_FORMAT=0x%08x\n",
-+		 pwr, irq1, pll, sp);
-+}
-+
 +/*
 + * Drop GLOBAL_EN and wait for the power-down handshake, so that the next
 + * cs35l41_global_enable(1) produces a real 0 -> 1 edge.  Without this the
@@ -164,7 +149,7 @@
  static int cs35l41_main_amp_event(struct snd_soc_dapm_widget *w,
  				  struct snd_kcontrol *kcontrol, int event)
  {
-@@ -518,10 +633,34 @@
+@@ -549,12 +649,34 @@
  						cs35l41_pup_patch,
  						ARRAY_SIZE(cs35l41_pup_patch));
  
@@ -176,16 +161,17 @@
 +
  		ret = cs35l41_global_enable(cs35l41->dev, cs35l41->regmap, cs35l41->hw_cfg.bst_type,
  					    1, &cs35l41->dsp.cs_dsp);
+-		if (ret == -ETIMEDOUT)
 +		/*
 +		 * DAPM discards the return value of this event and keeps the widget
 +		 * marked as powered, so a single timeout would silence the amplifier
 +		 * until something forces a full power cycle.  Retry once the stream
 +		 * is running, which is the state where the handshake succeeds.
 +		 */
-+		if (ret == -ETIMEDOUT &&
-+		    cs35l41->hw_cfg.bst_type == CS35L41_INT_BOOST) {
-+			cs35l41_pup_diag(cs35l41);
-+			if (!cs35l41_pup_drop_global_en(cs35l41))
++		if (ret == -ETIMEDOUT) {
+ 			cs35l41_pup_diag(cs35l41);
++			if (cs35l41->hw_cfg.bst_type == CS35L41_INT_BOOST &&
++			    !cs35l41_pup_drop_global_en(cs35l41))
 +				schedule_delayed_work(&cs35l41->pup_retry_work,
 +						      msecs_to_jiffies(CS35L41_PUP_RETRY_DELAY_MS));
 +		}
@@ -198,8 +184,8 @@
 +
  		ret = cs35l41_global_enable(cs35l41->dev, cs35l41->regmap, cs35l41->hw_cfg.bst_type,
  					    0, &cs35l41->dsp.cs_dsp);
- 
-@@ -1213,6 +1352,11 @@
+ 		/*
+@@ -1256,6 +1378,11 @@
  			return ret;
  	}
  
@@ -211,7 +197,7 @@
  	for (i = 0; i < CS35L41_NUM_SUPPLIES; i++)
  		cs35l41->supplies[i].supply = cs35l41_supplies[i];
  
-@@ -1375,6 +1519,11 @@
+@@ -1418,6 +1545,11 @@
  
  void cs35l41_remove(struct cs35l41_private *cs35l41)
  {

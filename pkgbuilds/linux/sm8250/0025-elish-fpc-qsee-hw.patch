@@ -144,18 +144,18 @@ diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
 @@ -4,6 +4,7 @@
  #
  
- obj-$(CONFIG_IBM_ASM)		+= ibmasm/
-+obj-$(CONFIG_FPC_QSEE_HW)		+= fpc_qsee_hw.o
  obj-$(CONFIG_IBMVMC)		+= ibmvmc.o
++obj-$(CONFIG_FPC_QSEE_HW)		+= fpc_qsee_hw.o
  obj-$(CONFIG_AD525X_DPOT)	+= ad525x_dpot.o
  obj-$(CONFIG_AD525X_DPOT_I2C)	+= ad525x_dpot-i2c.o
+ obj-$(CONFIG_AD525X_DPOT_SPI)	+= ad525x_dpot-spi.o
 diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
 --- a/drivers/misc/Kconfig
 +++ b/drivers/misc/Kconfig
-@@ -651,4 +651,13 @@
- source "drivers/misc/keba/Kconfig"
+@@ -586,4 +586,13 @@
  source "drivers/misc/amd-sbi/Kconfig"
  source "drivers/misc/rp1/Kconfig"
+ source "drivers/misc/issei/Kconfig"
 +config FPC_QSEE_HW
 +	tristate "Elish FPC electrical interface for QSEE"
 +	depends on OF && GPIOLIB && REGULATOR
@@ -181,7 +181,7 @@ new file mode 100644
 +	fingerprint-fpc {
 +		compatible = "xiaomi,elish-fpc-qsee";
 +		interrupt-parent = <&tlmm>;
-+		interrupts = <23 IRQ_TYPE_EDGE_RISING>;
++		interrupts = <23 IRQ_TYPE_EDGE_BOTH>;
 +		reset-gpios = <&tlmm 125 GPIO_ACTIVE_LOW>;
 +		vdd-supply = <&vreg_l4c_1p8>;
 +		firmware-name = "fpcenu";

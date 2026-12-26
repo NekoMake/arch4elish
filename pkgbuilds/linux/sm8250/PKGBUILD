@@ -2,10 +2,10 @@ _mode=cross
 _kernelname=sm8250
 pkgbase="linux-$_kernelname"
 _desc="Qualcomm SM8250 kernel"
-pkgver=7.2.0
-pkgrel=15
+pkgver=7.3.8
+pkgrel=2
 # 追加到内核版本号（uname -r）的元数据前缀，格式：
-# <prefix>-<编译机短主机名>-<UTC 日期>，例如 7.2.0-NekoMake-ysarch-20261220
+# <prefix>-<编译机短主机名>-<UTC 日期>，例如 7.3.8-NekoMake-ysarch-20261226
 _localversion_prefix="-NekoMake"
 _arches=specific
 arch=(aarch64)
@@ -22,10 +22,11 @@ makedepends=(
     openssl
 )
 options=(!strip)
-_commit="sm8250-7.2.0_git20261010"
-_config_commit="924c47e1d639b0abf166cc39b2ebe668a4036b8f"
+_srcname="linux-elish-${pkgver}"
+_url="https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm/releases/download/kernel-elish-${pkgver}/${_srcname}.tar.gz"
+_sha256="9261eb89f9ea9e554eeb1c390929109f4304ee7ebd1a4b10a2317bf9123eeaa8"
 source=(
-    "linux-${_commit}.tar.gz::${url}/-/archive/${_commit}.tar.gz"
+    "${_srcname}.tar.gz::${_url}"
     "pmos-sm8250-fork.config"
     extra_config
     linux.preset
@@ -38,26 +39,41 @@ source=(
     0005-drm-msm-dsi-publish-hdr-capabilities.patch
     0006-drm-msm-dpu-tone-map-pq-for-bt2020.patch
     0007-drm-panel-nt36523-round-up-elish-clock.patch
-    0008-cs35l41-retry-pup-after-dsp-start.patch
-    0009-cs35l41-disable-runtime-hibernate.patch
-    0010-sm8250-configure-cs35l41-pll.patch
-    0011-qcom-qseecom-tee-driver.patch
-    0012-goodix-fp-spi-driver.patch
-    0013-sm8250-xiaomi-elish-haptics-aw8697.patch
-    0013-fp-debug.patch
-    0014-elish-fpc-qsee-hw.patch
-    0016-cs35l41-ignore-pdn-done-timeout.patch
-    0017-sm8250-xiaomi-elish-rmtfs-mem.patch
-    0018-sm8250-cs35l41-fix-fe-be-bitwidth.patch
-    0019-sm8250-q6asm-expose-s32le-for-msb24.patch
-    0020-sm8250-elish-charging-drivers.patch
-    0021-elish-fast-charge-safety.patch
-    0022-elish-charge-control.patch
-    0023-elish-charge-bypass.patch
-    0024-elish-fuel-gauge-instant-current.patch
+    0008-elish-camera-rotation-landscape.patch
+    0009-ov8856-ov13b10-drop-flip-controls.patch
+    0010-elish-camera-flash-leds-link.patch
+    0011-ov13b10-ov8856-get-selection.patch
+    0012-misc-fastrpc-allocate-reusable-reserved-memory-before-scm-assign.patch
+    0013-elish-fast-charge-safety.patch
+    0014-elish-charge-control.patch
+    0015-elish-charge-bypass.patch
+    0016-elish-fuel-gauge-instant-current.patch
+    0017-cs35l41-pup-timeout-diag.patch
+    0018-cs35l41-disable-runtime-hibernate.patch
+    0019-cs35l41-ignore-pdn-done-timeout.patch
+    0020-sm8250-cs35l41-fix-fe-be-bitwidth.patch
+    0021-sm8250-q6asm-expose-s32le-for-msb24.patch
+    0022-qcom-qseecom-tee-driver.patch
+    0023-goodix-fp-spi-driver.patch
+    0024-fp-debug.patch
+    0025-elish-fpc-qsee-hw.patch
+    0026-gnss-airoha-gps-power.patch
+    0027-elish-airoha-gps-dts.patch
+    0028-drm-msm-dpu-fix-ctm-s3-15-sign-conversion.patch
+    0029-drm-panel-nt36523-add-elish-cabc-mode.patch
+    0030-drm-msm-dpu-hdr-500nit-pq-p3-tonemap.patch
+    0031-media-dw9768-add-chipnext-cn3927e-vcm.patch
+    0032-elish-camera-cn3927e-vcm-and-eeprom.patch
+    0033-drm-panel-nt36523-add-elish-60hz-mode.patch
+    0034-power-sc8551-cp-manager-idle-offline-polling.patch
+    0035-sm8250-xiaomi-elish-rmtfs-mem.patch
+    0036-sm8250-xiaomi-elish-haptics-aw8697.patch
+    0037-cs35l41-retry-pup-after-dsp-start.patch
+    0038-input-nt36523-remove-panel-follower-on-probe-failure.patch
 )
-sha256sums=('SKIP'
-            'SKIP'
+sha256sums=(
+            '9261eb89f9ea9e554eeb1c390929109f4304ee7ebd1a4b10a2317bf9123eeaa8'
+            '643bcccc342627ffd47dcc91fd3cb0810da8fd87932d91d2cd4a3eb463007e6e'
             '8f0d3bcea722896298c1745f1ba15570712a2e8d9c5d933edc80484e4d3b9362'
             '66644820faa950a5fc59181f5aefcbed6d7ed652b29aee69979a2be2a032025d'
             'ae2e95db94ef7176207c690224169594d49445e04249d2499e9d2fbc117a0b21'
@@ -76,26 +92,33 @@ sha256sums=('SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
-            '61e6d27d388ddf9da7a20e8bcdf01fba573a3351761806bfbce331101ea0f43c'
-            'bcda25adce5a2eaf08429e66122fcc9c1255ea177f54345da29e4b83438be67a'
-            '3ebfda46e65e2aa1f52edbcad4c5cddcacce8340211ad64461c5efe859f462a7'
             'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
-            'SKIP')
-
-_srcname="linux-${_commit}"
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+)
 
 pkgver() {
-    # makepkg runs pkgver() before prepare() (--printsrcinfo / version display),
-    # so the sha-suffixed archive dir may not be normalized yet.
-    if [ ! -d "${_srcname}" ]; then
-        _sha_dir="$(find . -maxdepth 1 -type d -name "${_srcname}-*" -print -quit)"
-        [ -n "$_sha_dir" ] && mv "$_sha_dir" "${_srcname}"
-    fi
     if [ -d "${_srcname}" ]; then
         (cd "${_srcname}" && make kernelversion | cut -d "-" -f 1)
     else
@@ -104,39 +127,20 @@ pkgver() {
 }
 
 prepare() {
-    # GitLab archive extracts to "<repo>-<ref>-<sha>"; normalize to $_srcname
-    # (idempotent: skip when a previous prepare() already renamed it).
-    if [ ! -d "${_srcname}" ]; then
-        mv "${srcdir}/linux-${_commit}"-* "${srcdir}/${_srcname}"
-    fi
-    cd ${_srcname}
+    cd "${srcdir}/${_srcname}"
 
-    # hardware enablement patches from Magma-71453 elish port (audio TDM/capture,
-    # camera ov13b10 + depth detach, DSI HDR caps, DPU BT2020 tone-map,
-    # nt36523 120Hz clock round-up, cs35l41 speaker retry + no-hibernate + PLL reference setup)
-    # + fingerprint stack: 0011 QSEECOM TEE driver (wrobelda goodix-fp-spi-linux,
-    #   3-way merged v7.1 feature onto v7.2-identical files), 0012 Goodix GF3626
-    #   power-button sensor driver + elish DT node
-    # + 0013: keep the bogus AW8697 i2c11 @5a node disabled (no physical
-    #   vibration motor; IRQ129 belongs to cs35l41_trl)
-    # + 0014: FPC electrical driver and separate BOE/CSOT FPC DTBs;
-    #   original BOE/CSOT Goodix DTBs remain available.
-    # + 0016: cs35l41 ignore benign PDN_DONE timeout on shutdown (elish).
-    # + 0017: reserve rmtfs memory for remote filesystem (rmtfs_mem).
-    # + 0018: elish speaker keeps FE format on TERT_TDM_RX_0 and programs
-    #   CS35L41 ASP width from physical width (32) / WL from width (24).
-    # + 0019: FE exposes S32_LE and ASM reads the MSB 24 bits; BE stays S24_LE
-    #   so standard ALSA/PipeWire S32_LE data drives the speaker correctly.
-    # + 0020-0024: elish fast-charge stack from the upstream 7.3.8 port:
-    #   SC8551 charge pumps + manager, dual BQ27Z561 fuel gauge, merged
-    #   SMB2/SMB5 charger driver, and charge safety/control/bypass patches.
+    # elish hardware-enablement patch series from Magma-71453
+    # xiaomi-mipad5pro-archlinuxarm (34 patches rebased onto the elish-7.3.8
+    # mainline + sm8250-7.3.0 fork source), plus the arch4elish-only rmtfs
+    # reserved-memory node, disabled AW8697 haptics node, and CS35L41 PUP
+    # retry workaround.
     for p in "$srcdir"/00[0-9][0-9]-*.patch; do
-        patch -Np1 -i "$p"
+        patch -Np1 --forward --batch --fuzz=0 -i "$p"
     done
 
     cp "$srcdir"/pmos-sm8250-fork.config .config
     cat ../extra_config >>.config
-    # 给内核版本号加构建元数据后缀（如 7.2.0-NekoMake-ysarch-20261220）。
+    # 给内核版本号加构建元数据后缀（如 7.3.8-NekoMake-ysarch-20261226）。
     # 注意 Linux 的 UTS_RELEASE 上限是 64 字节：主机名只取短名并截断到
     # 16 字符、只保留 [A-Za-z0-9_-]，总长度固定可控；超限时内核构建会直接报错。
     # 关闭 LOCALVERSION_AUTO 避免源码树含 .git 时再追加 +/commit。
@@ -152,11 +156,10 @@ prepare() {
     sed -i "2iexit 0" scripts/depmod.sh
 
     # gcc 16 (C23 keywords true/false) + openssl 4 (ENGINE API removed) fixes
-    # for kernel 6.9: force gnu11 in subtrees that reset KBUILD_CFLAGS
     sed -i "s|cflags-\$(CONFIG_X86_64)\t\t:= -mcmodel=small|cflags-\$(CONFIG_X86_64)\t\t:= -std=gnu11 -mcmodel=small|" drivers/firmware/efi/libstub/Makefile
     sed -i "s|KBUILD_CFLAGS := -m\$(BITS) -O2 \$(CLANG_FLAGS)|KBUILD_CFLAGS := -std=gnu11 -m\$(BITS) -O2 \$(CLANG_FLAGS)|" arch/x86/boot/compressed/Makefile
     sed -i "s|KBUILD_CFLAGS\t:= \$(REALMODE_CFLAGS) -D_SETUP|KBUILD_CFLAGS\t:= -std=gnu11 \$(REALMODE_CFLAGS) -D_SETUP|" arch/x86/boot/Makefile
-    # extract-cert link fix against openssl 4.x + keep -I scripts (7.2 extract-cert.c needs scripts/ssl-common.h)
+    # extract-cert link fix against openssl 4.x + keep -I scripts
     sed -i "s|HOSTCFLAGS_extract-cert.o = .*|HOSTCFLAGS_extract-cert.o = -I\$(srctree)/scripts \$(shell \$(HOSTPKG_CONFIG) --cflags libcrypto 2> /dev/null) -DOPENSSL_API_COMPAT=0x10100000L -DOPENSSL_ENGINE_STUBS|" certs/Makefile
 }
 

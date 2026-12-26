@@ -52,8 +52,7 @@ index 2633bef..778e15e 100644
 +		awinic,bemf-lower-threshold = <1016>;
 +	};
  };
-
+ 
  &i2c13 {
---
+-- 
 2.47.0
-

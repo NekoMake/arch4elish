@@ -1,0 +1,58 @@
+--- a/drivers/input/touchscreen/nt36523/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36523/nt36xxx.c
+@@ -1237,10 +1237,18 @@
+ 	mutex_init(&ts->lock);
+ 	mutex_init(&ts->xbuf_lock);
+ 
+-	/* If the device follows a DRM panel, configure panel follower */
++	/* If the device follows a DRM panel, configure panel follower.
++	 * Use the non-devm variant: the devres cleanup would only run after
++	 * probe() has returned, i.e. after the error path below already
++	 * freed ts.  The follower is removed explicitly instead.
++	 */
+ 	if (drm_is_panel_follower(&client->dev)) {
+ 		ts->panel_follower.funcs = &nt36xxx_panel_follower_funcs;
+-		devm_drm_panel_add_follower(&client->dev, &ts->panel_follower);
++		ret = drm_panel_add_follower(&client->dev, &ts->panel_follower);
++		if (ret) {
++			NVT_ERR("add panel follower failed, ret=%d\n", ret);
++			goto err_spi_setup;
++		}
+ 	}
+ 
+ 	//---eng reset before TP_RESX high
+@@ -1516,6 +1524,17 @@
+ err_input_dev_alloc_failed:
+ err_panelwait_failed:
+ err_chipvertrim_failed:
++	/*
++	 * ts is freed at the end of this error path, but the panel follower
++	 * is linked into the DRM panel's follower list.  Remove it while ts
++	 * is still valid; otherwise the panel keeps a dangling pointer and
++	 * drm_panel_prepare() dereferences freed memory the next time the
++	 * panel is powered on (observed as a NULL pointer Oops on boot).
++	 */
++	if (ts->panel_follower.panel) {
++		drm_panel_remove_follower(&ts->panel_follower);
++		ts->panel_follower.panel = NULL;
++	}
+ 	mutex_destroy(&ts->xbuf_lock);
+ 	mutex_destroy(&ts->lock);
+ 	nvt_gpio_deconfig(ts);
+@@ -1551,6 +1570,16 @@
+ {
+ 	NVT_LOG("Removing driver...\n");
+ 
++	/*
++	 * Detach from the panel first: removing the follower may call
++	 * panel_unpreparing() -> nvt_ts_suspend() if the panel is currently
++	 * on, which needs the IRQ, input devices and locks still alive.
++	 */
++	if (ts->panel_follower.panel) {
++		drm_panel_remove_follower(&ts->panel_follower);
++		ts->panel_follower.panel = NULL;
++	}
++
+ #if NVT_TOUCH_ESD_PROTECT
+ 	if (nvt_esd_check_wq) {
+ 		cancel_delayed_work_sync(&nvt_esd_check_work);
