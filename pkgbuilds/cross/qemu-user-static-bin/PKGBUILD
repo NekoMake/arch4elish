@@ -5,11 +5,11 @@
 # Contributor: David Herrmann <dh.herrmann at gmail dot com>
 _mode=host
 _nodeps=true
-_pkgname=qemu-user-static
+_pkgname=qemu-user
 pkgname=qemu-user-static-bin
 pkgdesc="A generic and open source machine emulator, statically linked"
-pkgver=5.2
-pkgrel=14
+pkgver=10.0.13
+pkgrel=1
 _arches=all
 arch=(
     x86_64
@@ -31,8 +31,7 @@ conflicts=(
     qemu-user
     qemu-user-static
 )
-
-_pkgadditver="+dfsg-11+deb11u3"
+_pkgadditver="+ds-0+deb13u1"
 # case "${CARCH}" in
 #    "")_pkgadditver="+dfsg-sth-else"
 # esac
@@ -43,14 +42,16 @@ source_aarch64=("https://deb.debian.org/debian/pool/main/q/qemu/${_pkgname}_${pk
 source_armv7h=("https://deb.debian.org/debian/pool/main/q/qemu/${_pkgname}_${pkgver}${_pkgadditver}_armhf.deb")
 source_armv6h=("https://deb.debian.org/debian/pool/main/q/qemu/${_pkgname}_${pkgver}${_pkgadditver}_armel.deb")
 
-sha256sums_x86_64=('0b75df79ae2ddfbc4daab0223a0fc2e79c9be7b1e35c6d030879d4bd21684bca')
-sha256sums_i686=('d70af6d518698f5c1a51c9e11bdc7804275223aed20ae8b784665e0bb3f28421')
-sha256sums_aarch64=('99ee985d0bf6105fbc5dc3732c59b2100df1a250876074c87db0f802fac72f75')
-sha256sums_armv7h=('8a1a9fddba5bf783d1cddbfcbf23139cbe195e603c45d575fe5872f3451e5f04')
-sha256sums_armv6h=('8403bb0c668d08f0de5fdd24235f1715fef21a19657a71a5a74f1e57e6e60b47')
+sha256sums_x86_64=('ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336')
+sha256sums_i686=('ac72cb41df4f296756b227dbf31158f4acd30993b348431f6e96fbf72630cc1c')
+sha256sums_aarch64=('c73711af02b97cd5e2667e735d9c06890c57165517110ca4e646c95a7083158d')
+sha256sums_armv7h=('ec0504b60e9b3def620ef946d69c3c07cf0f0216bc29bbcaaa0c4a079fc743c8')
+sha256sums_armv6h=('7ffe008ecaf4033c7e5e378b8eaccf27ffa78105d0bb4012bbe799e501310ef9')
 
 package() {
     cd "${pkgdir}"
     tar -xf "${srcdir}/data.tar.xz" --exclude=./usr/share/man/man1/qemu-debootstrap.1.gz ./usr/bin ./usr/share/man
+    for i in $(find usr/bin -name 'qemu-*' -and -not -name '*-static') ; do
+        ln -srvf "$i" "$i"-static
+    done
 }
-
