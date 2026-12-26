@@ -15,6 +15,10 @@ rootfs/usr/share/qcom/
 # === makepkg / kupfer junk ===
 src/
 pkg/
+# kupferbootstrap source tree is tracked; only makepkg src/pkg dirs are junk.
+!kupferbootstrap/src/
+__pycache__/
+*.pyc
 *.rej
 *.orig
 .SRCINFO

@@ -42,3 +42,7 @@ RUN /app/bin/python3 -c "from kupferbootstrap.distro import distro; distro.get_k
 
 FROM kbs_fully_installed AS kbs_with_git
 ADD --link .git .gitignore ./
+
+FROM kbs_with_git AS kbs_final
+RUN pacman -Sy --noconfirm --needed dosfstools mtools && \
+    yes | pacman -Scc
