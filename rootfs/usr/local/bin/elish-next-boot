@@ -449,6 +449,14 @@ def main(argv):
         parser.print_help()
         return 2
 
+    if args.boot is None and os.geteuid() != 0:
+        print(
+            "error: accessing the active boot partition requires root; "
+            "run with sudo",
+            file=sys.stderr,
+        )
+        return 1
+
     try:
         device, slot = resolve_boot(args.boot)
     except BootError as ex:
