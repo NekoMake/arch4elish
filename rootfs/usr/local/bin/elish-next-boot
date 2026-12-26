@@ -1,0 +1,509 @@
+#!/usr/bin/python3
+"""Switch the next boot target for the elish kShim + UEFI combined boot image.
+
+The combined Android boot image contains a 2 x 4 KiB request blob inside its
+kShim manifest.  Android-side tools and this Linux-side tool each write one
+4 KiB page; kShim reads both pages and uses the valid page with the highest
+generation.  No extra file on the ESP or Android /data partition is needed.
+
+Usage:
+  elish-next-boot [--boot PATH] status
+  elish-next-boot [--boot PATH] request <android|uefi|auto> [--reboot]
+"""
+
+import argparse
+import os
+import struct
+import subprocess
+import sys
+import zlib
+
+REQUEST_MAGIC = b"ELISHREQ"
+REQUEST_VERSION = 1
+PAGE_SIZE = 4096
+PAGE_COUNT = 2
+REQUEST_SIZE = PAGE_SIZE * PAGE_COUNT
+REQUEST_HEADER = struct.Struct("<8sIIQII")
+
+TARGET_ANDROID = 0
+TARGET_UEFI = 1
+TARGET_AUTO = 2
+TARGET_NAMES = {
+    TARGET_ANDROID: "android",
+    TARGET_UEFI: "uefi",
+    TARGET_AUTO: "auto",
+}
+TARGET_VALUES = {name: value for value, name in TARGET_NAMES.items()}
+
+MANIFEST_MAGIC = 0x464D504B
+MANIFEST_MAX_ENTRIES = 50
+MF_ENTRY_TYPE_LINUX = 1
+MF_ENTRY_TYPE_FREE_EXEC = 2
+MF_ENTRY_TYPE_BLOB = 4
+MF_ENTRY_FLAG_BASE_IMAGE = 1 << 0
+MF_ENTRY_FLAG_HAS_DEVICE_TREE_BLOB = 1 << 3
+
+BOOT_CANDIDATES = [
+    "/dev/disk/by-partlabel/boot{a}",
+    "/dev/block/by-name/boot{a}",
+]
+
+
+class BootError(Exception):
+    pass
+
+
+def read_exact(fd, size, offset):
+    chunks = []
+    remaining = size
+    position = offset
+    while remaining > 0:
+        data = os.pread(fd, remaining, position)
+        if not data:
+            raise BootError(f"short read at offset {position}")
+        chunks.append(data)
+        position += len(data)
+        remaining -= len(data)
+    return b"".join(chunks)
+
+
+def write_exact(fd, data, offset):
+    view = memoryview(data)
+    position = offset
+    while view:
+        written = os.pwrite(fd, view, position)
+        if written <= 0:
+            raise BootError(f"short write at offset {position}")
+        position += written
+        view = view[written:]
+
+
+def file_size(fd):
+    try:
+        return os.lseek(fd, 0, os.SEEK_END)
+    except OSError:
+        st = os.fstat(fd)
+        if st.st_size:
+            return st.st_size
+        raise
+
+
+def read_cmdline_slot():
+    try:
+        with open("/proc/cmdline", "r", encoding="utf-8", errors="replace") as fd:
+            cmdline = fd.read()
+    except OSError:
+        return None
+    for token in cmdline.split():
+        if not token.startswith("androidboot.slot_suffix="):
+            continue
+        value = token.split("=", 1)[1]
+        if value in ("_a", "_b"):
+            return value
+        if value in ("a", "b"):
+            return "_" + value
+    return None
+
+
+def parse_boot_header(fd, size):
+    header = read_exact(fd, 4096, 0)
+    if header[:8] != b"ANDROID!":
+        raise BootError("not an Android boot image")
+    version = struct.unpack_from("<I", header, 40)[0]
+    if version in (3, 4):
+        expected = 1584 if version == 4 else 1580
+        header_size = struct.unpack_from("<I", header, 20)[0]
+        if header_size != expected:
+            raise BootError(
+                f"unexpected boot v{version} header size {header_size}"
+            )
+        kernel_size = struct.unpack_from("<I", header, 8)[0]
+        kernel_offset = 4096
+    elif 0 <= version <= 2:
+        page = struct.unpack_from("<I", header, 36)[0]
+        if page < 2048 or page > 65536 or (page & (page - 1)):
+            raise BootError(f"bad legacy boot page size {page}")
+        kernel_size = struct.unpack_from("<I", header, 8)[0]
+        kernel_offset = page
+        if page > 4096 and version >= 1:
+            extra = read_exact(fd, 8, 1644)
+            header_size = struct.unpack_from("<I", extra, 0)[0] or 1632
+            if page < header_size:
+                raise BootError("legacy boot header larger than page")
+    else:
+        raise BootError(f"unsupported Android boot header version {version}")
+    if kernel_size == 0 or kernel_offset + kernel_size > size:
+        raise BootError("kernel extends past partition/image")
+    return version, kernel_size, kernel_offset
+
+
+def parse_manifest(fd, kernel_offset, kernel_size):
+    khead = read_exact(fd, 0x40, kernel_offset)
+    if khead[0x38:0x3C] != b"ARM\x64":
+        raise BootError("packed kernel has no ARM64 image header")
+    manifest_offset, manifest_size = struct.unpack_from("<QQ", khead, 0x20)
+    if manifest_size < 60 or manifest_offset + manifest_size > kernel_size:
+        raise BootError("manifest lies outside packed kernel")
+    manifest = read_exact(fd, manifest_size, kernel_offset + manifest_offset)
+    (magic, _version, count, default_entry, timeout_ms) = struct.unpack_from(
+        "<IIIII", manifest, 0
+    )
+    if magic != MANIFEST_MAGIC:
+        raise BootError("kShim manifest magic not found")
+    if count == 0 or count > MANIFEST_MAX_ENTRIES or default_entry >= count:
+        raise BootError("invalid kShim manifest entry count/default")
+    pos = 60
+    request_offset = None
+    request_size = 0
+    default_name = ""
+    android_index = -1
+    uefi_index = -1
+    for index in range(count):
+        if pos + 56 > manifest_size:
+            raise BootError("truncated kShim manifest entry")
+        offset, size, entry_type, flags = struct.unpack_from(
+            "<QQII", manifest, pos
+        )
+        name_len = struct.unpack_from("<I", manifest, pos + 52)[0]
+        if name_len == 0 or name_len > 128 or pos + 56 + name_len > manifest_size:
+            raise BootError("invalid kShim manifest entry name")
+        name = manifest[pos + 56 : pos + 56 + name_len].decode(
+            "utf-8", errors="replace"
+        )
+        if entry_type == MF_ENTRY_TYPE_BLOB and name == "Request":
+            request_offset = offset
+            request_size = size
+        if (
+            entry_type == MF_ENTRY_TYPE_LINUX
+            and (flags & MF_ENTRY_FLAG_BASE_IMAGE)
+            and not (flags & MF_ENTRY_FLAG_HAS_DEVICE_TREE_BLOB)
+        ):
+            android_index = index
+        if entry_type == MF_ENTRY_TYPE_FREE_EXEC:
+            uefi_index = index
+        if index == default_entry:
+            default_name = name
+        pos += 56 + name_len
+        pos = (pos + 3) & ~3
+    if request_offset is not None and (
+        request_size < REQUEST_SIZE or request_offset + request_size > kernel_size
+    ):
+        request_offset = None
+    return {
+        "manifest_offset": manifest_offset,
+        "manifest_size": manifest_size,
+        "entry_count": count,
+        "default_entry": default_entry,
+        "default_name": default_name,
+        "timeout_ms": timeout_ms,
+        "android_index": android_index,
+        "uefi_index": uefi_index,
+        "request_found": request_offset is not None,
+        "request_offset": request_offset,
+        "request_size": request_size,
+    }
+
+
+def probe_boot(fd, size):
+    version, kernel_size, kernel_offset = parse_boot_header(fd, size)
+    info = {
+        "header_version": version,
+        "kernel_offset": kernel_offset,
+        "kernel_size": kernel_size,
+        "combined": False,
+    }
+    try:
+        manifest = parse_manifest(fd, kernel_offset, kernel_size)
+    except BootError:
+        return info
+    info["combined"] = True
+    info.update(manifest)
+    if manifest["request_found"]:
+        info["request_abs"] = kernel_offset + manifest["request_offset"]
+    return info
+
+
+def decode_request_page(page):
+    if len(page) != PAGE_SIZE:
+        return None
+    magic, version, target, generation, flags, crc = REQUEST_HEADER.unpack_from(
+        page, 0
+    )
+    if magic != REQUEST_MAGIC or version != REQUEST_VERSION:
+        return None
+    if target not in TARGET_NAMES:
+        return None
+    check = bytearray(page)
+    struct.pack_into("<I", check, 28, 0)
+    if (zlib.crc32(check) & 0xFFFFFFFF) != crc:
+        return None
+    return {
+        "target": target,
+        "generation": generation,
+        "flags": flags,
+        "crc": crc,
+    }
+
+
+def read_request(fd, info):
+    if not info.get("request_found"):
+        return None
+    blob = read_exact(fd, REQUEST_SIZE, info["request_abs"])
+    pages = [
+        decode_request_page(blob[i * PAGE_SIZE : (i + 1) * PAGE_SIZE])
+        for i in range(PAGE_COUNT)
+    ]
+    best = None
+    best_page = -1
+    for index, page in enumerate(pages):
+        if page is None:
+            continue
+        if best is None or page["generation"] > best["generation"]:
+            best = page
+            best_page = index
+    result = {"valid": best is not None, "pages": pages}
+    if best is not None:
+        result.update(best)
+        result["page"] = best_page
+    return result
+
+
+def encode_request_page(target, generation, flags=0):
+    page = bytearray(PAGE_SIZE)
+    REQUEST_HEADER.pack_into(page, 0, REQUEST_MAGIC, REQUEST_VERSION, target, generation, flags, 0)
+    crc = zlib.crc32(page) & 0xFFFFFFFF
+    struct.pack_into("<I", page, 28, crc)
+    if decode_request_page(bytes(page)) is None:
+        raise BootError("failed to encode request page")
+    return bytes(page)
+
+
+def write_request(fd, info, target, generation=None, flags=0):
+    if not info.get("request_found"):
+        raise BootError("boot image manifest has no Request blob")
+    current = read_request(fd, info)
+    pages = current["pages"]
+    if pages[0] is None:
+        slot = 0
+    elif pages[1] is None:
+        slot = 1
+    else:
+        slot = 0 if pages[0]["generation"] <= pages[1]["generation"] else 1
+    current_generation = current["generation"] if current["valid"] else 0
+    if generation is None:
+        if current["valid"] and current_generation == 0xFFFFFFFFFFFFFFFF:
+            raise BootError("request generation overflow")
+        generation = current_generation + 1
+    else:
+        if generation == 0 or (
+            current["valid"] and generation <= current_generation
+        ):
+            raise BootError(
+                f"--generation must exceed current generation {current_generation}"
+            )
+    page = encode_request_page(target, generation, flags)
+    offset = info["request_abs"] + slot * PAGE_SIZE
+    write_exact(fd, page, offset)
+    os.fsync(fd)
+    return {
+        "target": target,
+        "generation": generation,
+        "page": slot,
+        "flags": flags,
+        "offset": offset,
+    }
+
+
+def candidate_paths(slot=None):
+    suffixes = [slot] if slot else ["_a", "_b"]
+    seen = set()
+    for suffix in suffixes:
+        for template in BOOT_CANDIDATES:
+            path = template.format(a=suffix)
+            if os.path.exists(path):
+                real = os.path.realpath(path)
+                if real not in seen:
+                    seen.add(real)
+                    yield path, suffix, real
+
+
+def resolve_boot(explicit):
+    if explicit:
+        if not os.path.exists(explicit):
+            raise BootError(f"boot image/partition not found: {explicit}")
+        slot = None
+        base = os.path.basename(explicit)
+        if base.endswith("_a"):
+            slot = "_a"
+        elif base.endswith("_b"):
+            slot = "_b"
+        if slot is None:
+            slot = read_cmdline_slot()
+        return explicit, slot
+    cmdline_slot = read_cmdline_slot()
+    for path, suffix, _real in candidate_paths(cmdline_slot):
+        try:
+            fd = os.open(path, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            size = file_size(fd)
+            info = probe_boot(fd, size)
+        except (OSError, BootError):
+            continue
+        finally:
+            os.close(fd)
+        if info.get("combined") and info.get("request_found"):
+            return path, suffix
+    candidates = []
+    for path, suffix, _real in candidate_paths():
+        try:
+            fd = os.open(path, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            size = file_size(fd)
+            info = probe_boot(fd, size)
+        except (OSError, BootError):
+            continue
+        finally:
+            os.close(fd)
+        if info.get("combined") and info.get("request_found"):
+            candidates.append((path, suffix))
+    if len(candidates) == 1:
+        return candidates[0]
+    if not candidates:
+        raise BootError(
+            "no kShim combined boot image with Request blob found in boot_a/boot_b "
+            "(install the elish-uefi-boot module on Android first)"
+        )
+    listing = ", ".join(f"{p} ({s})" for p, s in candidates)
+    raise BootError(
+        f"multiple combined boot images found: {listing}; pass --boot PATH"
+    )
+
+
+def open_boot(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        size = file_size(fd)
+        info = probe_boot(fd, size)
+    except Exception:
+        os.close(fd)
+        raise
+    return fd, size, info
+
+
+def print_status(device, slot, info, request):
+    print(f"slot={slot or 'unknown'}")
+    print(f"device={device}")
+    print(f"combined={'yes' if info.get('combined') else 'no'}")
+    if not info.get("combined"):
+        print("request_available=no")
+        print("request_valid=no")
+        print("request_target=none")
+        print("request_generation=0")
+        print("request_page=-1")
+        print("request_flags=0")
+        return
+    print(f"header_version={info['header_version']}")
+    print(f"default_name={info.get('default_name', '')}")
+    print(f"timeout_ms={info.get('timeout_ms', 0)}")
+    print(f"request_available={'yes' if info.get('request_found') else 'no'}")
+    if request and request.get("valid"):
+        print("request_valid=yes")
+        print(f"request_target={TARGET_NAMES[request['target']]}")
+        print(f"request_generation={request['generation']}")
+        print(f"request_page={request['page']}")
+        print(f"request_flags={request['flags']}")
+        print(f"request_crc=0x{request['crc']:08x}")
+    else:
+        print("request_valid=no")
+        print("request_target=none")
+        print("request_generation=0")
+        print("request_page=-1")
+        print("request_flags=0")
+        print("request_crc=0x00000000")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        prog="elish-next-boot",
+        description="Show or set the next boot target for the elish kShim/UEFI boot selector.",
+    )
+    parser.add_argument(
+        "--boot",
+        metavar="PATH",
+        help="boot image or partition (default: active boot slot)",
+    )
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("status", help="show active slot and current boot request")
+    req = sub.add_parser("request", help="write a new boot request page")
+    req.add_argument("target", choices=sorted(TARGET_VALUES))
+    req.add_argument("--generation", type=int, default=None)
+    req.add_argument("--flags", type=lambda v: int(v, 0), default=0)
+    req.add_argument("--reboot", action="store_true", help="reboot after writing")
+    args = parser.parse_args(argv)
+
+    if not args.command:
+        parser.print_help()
+        return 2
+
+    try:
+        device, slot = resolve_boot(args.boot)
+    except BootError as ex:
+        print(f"error: {ex}", file=sys.stderr)
+        return 1
+
+    if args.command == "status":
+        try:
+            fd, _size, info = open_boot(device)
+        except (OSError, BootError) as ex:
+            print(f"error: {device}: {ex}", file=sys.stderr)
+            return 1
+        try:
+            request = read_request(fd, info) if info.get("combined") else None
+        finally:
+            os.close(fd)
+        print_status(device, slot, info, request)
+        return 0
+
+    if os.geteuid() != 0:
+        print("error: writing a boot request requires root", file=sys.stderr)
+        return 1
+    try:
+        fd = os.open(device, os.O_RDWR)
+    except OSError as ex:
+        print(f"error: open {device} for writing: {ex}", file=sys.stderr)
+        return 1
+    try:
+        size = file_size(fd)
+        info = probe_boot(fd, size)
+        if not info.get("combined"):
+            raise BootError(f"{device} has no kShim manifest (module not installed?)")
+        result = write_request(
+            fd,
+            info,
+            TARGET_VALUES[args.target],
+            generation=args.generation,
+            flags=args.flags,
+        )
+    except (OSError, BootError) as ex:
+        print(f"error: {ex}", file=sys.stderr)
+        return 1
+    finally:
+        os.close(fd)
+    print(f"slot={slot or 'unknown'}")
+    print(f"device={device}")
+    print(f"request_target={TARGET_NAMES[result['target']]}")
+    print(f"request_generation={result['generation']}")
+    print(f"request_page={result['page']}")
+    print(f"request_flags={result['flags']}")
+    print("Next boot request written. Reboot to apply.")
+    if args.reboot:
+        subprocess.run(["systemctl", "reboot"], check=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
