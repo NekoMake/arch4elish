@@ -6,6 +6,7 @@ Description=USB Tethering
 
 [Service]
 Type=oneshot
+ExecStartPre=/usr/bin/modprobe libcomposite
 ExecStart=/bin/bash /usr/bin/usb-tethering
 
 [Install]

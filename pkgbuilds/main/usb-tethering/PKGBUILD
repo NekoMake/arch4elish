@@ -3,7 +3,7 @@ _nodeps=true
 pkgname=usb-tethering
 pkgdesc="USB tethering on ConfigFS systems"
 pkgver=0.1
-pkgrel=6
+pkgrel=7
 _arches=specific
 arch=(any)
 license=(MIT)
@@ -22,7 +22,7 @@ source=(
 sha256sums=(
     c9e92ffd45d8510a39e9c360bb3dde6b00a7cf92a3f8b218fc3d838b45074597
     fdb481c22a5838dbbbf0a00f3e335106f5dd475c7b7d0b443f7d77d76d914ac2
-    11ca32c8b453a97ed92200b1bb9bde662bae4525804219ae97b8a125af1dc16d
+    c84e6585d314bb87257c9448bd4152328a0c887b1b82541ebb72cd8866a7063e
     9681fac31cb272127531c439cdd0b07283e0cdbb9f2e135624813e9dbc7c5ee6
 )
 
