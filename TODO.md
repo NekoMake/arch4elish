@@ -1,6 +1,15 @@
 # TODO — arch4elish
 
-> 更新: 2026-12-20。设备运行中（B 槽 Linux，内核 7.2.0-13，Denial + GDM 51.2），ssh user@172.16.42.1。
+> 更新: 2026-12-26。设备运行中（B 槽 Linux，内核 7.3.8-2，Denial + GDM 51.2），ssh `user@<device-ip>`。
+
+## 2026-12-26 收尾（内核 7.3.8-2 / 显示色彩 / 扬声器 / 充电 / 启动修复，B 槽实测）
+
+- [x] **内核迁移到 7.3.8（`linux-sm8250 7.3.8-2`）**：以参考仓库 7.3.8 为基线，补丁重排为 `0001`–`0038`（参考 `0001`–`0034` + 本仓库 `0035` rmtfs、`0036` haptics、`0037` CS35L41 PUP retry + 新增 `0038` nt36523 follower 修复）；合并配置并关闭 ThinLTO（`CONFIG_LTO_NONE=y`）。实机验证显示色彩/HDR/CABC/60Hz、8/8 CS35L41 校准、麦克风录音（样本 `diagnostics/elish-mic-test.wav`）、充电控制、传感器、FPC 指纹识别、相机 RAW、Wi-Fi/BT 派生 MAC 均正常。
+- [x] **首次重启黑屏根因修复（`0038-input-nt36523-remove-panel-follower-on-probe-failure.patch`）**：`nt36523` probe 超时路径释放 `ts` 后仍保留 panel follower，面板 prepare 遍历到 `funcs == NULL` 触发 Oops。改为显式 `drm_panel_add_follower()` 并在 probe 失败/`remove()` 时解除 follower。`7.3.8-2` 连续 3 次启动（其中 2 次走到 probe timeout 路径）及重新刷机后均为 0 Oops，触摸屏 `NVTCapacitiveTouchScreen` 正常注册。
+- [x] **`usb-tethering` 启动失败修复（`0.1-7`）**：service 增加 `ExecStartPre=/usr/bin/modprobe libcomposite`，实机验证 `usb0 UP`、`unudhcpd` active、`systemctl --failed` 为 0。
+- [x] **`rootfsresize` 首启不扩容修复（`mkinitcpio-kupfer-hooks 0.2-4`）**：设备 initramfs 阶段无 RTC、时钟为 1970，`e2fsck` 因 `E2F_FLAG_TIME_INSANE` 不更新 `s_lastcheck`，导致 `s_lastcheck < s_mtime`，`resize2fs` 报 `Please run 'e2fsck -f ...' first.`。hook 增加 `/dev/kmsg` 日志、`e2fsck` 返回码门禁（`>=4` 跳过扩容），并在 `e2fsck -fy` 成功后用 `resize2fs -f`。实机重刷验证：`e2fsck rc=0`、`resize2fs rc=0`，根分区由 7.6G 扩到 76G（`Block count=20009984`），0 失败单元、0 Oops。
+- [x] **显示色彩与扬声器/充电用户态**：`rootfs/` 增加 `elish-display-color`/`elish-hdr`、polkit/udev 规则、ICC/LUT；补齐参考仓库的 modprobe、mic-format 与 UCM fallback 文件，未新增包名。
+- [ ] **待实机复测/收尾**：新镜像完整重刷后的指纹、相机、音频与充电全链路回归（本轮已覆盖启动/扩容/触摸屏/桌面）；改动尚未提交，等待 review。
 
 ## 2026-12-19 收尾（内核 7.2.0-11，B 槽实测）
 

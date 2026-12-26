@@ -52,3 +52,14 @@
   吞掉 stdin，后续报 "no password was provided" 且计入 faillock；多次后锁死。
   解法：`faillock --user user --reset`，且每条 ssh 只跑一个 sudo。
 - 设备默认 shell 为 fish，ssh 远程执行命令请用 `bash -s`。
+- **首启 `rootfsresize` 不扩容（2026-12-26，`mkinitcpio-kupfer-hooks 0.2-4`）**：
+  设备无 RTC，initramfs 的 `rootfsresize` 在 `rtc-pm8xxx` probe（约 4.6s）之前运行，
+  系统时钟仍是 1970 年。`e2fsck` 在 `time(0) < 2010-01-01` 时设置
+  `E2F_FLAG_TIME_INSANE`，跳过未来时间修正且不更新 `s_lastcheck`；镜像构建后
+  主机挂载注入 `rootfs/` 会让 `s_mtime` 晚于 `s_lastcheck`，`resize2fs` 因而拒绝
+  并报 `Please run 'e2fsck -f ...' first.`。hook 现在记录 `/dev/kmsg` 日志，
+  在 `e2fsck -fy` 返回码 `<4` 后执行 `resize2fs -f`。实机重刷验证根分区 7.6G→76G。
+- **`nt36523` 首次启动黑屏/Oops（2026-12-26，`0038` + `7.3.8-2`）**：
+  probe 超时路径释放 `ts` 后 panel follower 仍挂在 panel 上，后续 prepare 解引用
+  已释放对象。已改为显式 `drm_panel_add_follower()` 并在 probe 失败与 `remove()`
+  中解除；实机多次启动及重刷后 0 Oops，触摸屏正常。
