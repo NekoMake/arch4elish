@@ -18,7 +18,7 @@
 
 ### 1. 测试条件
 
-- 设备：Android 槽 `_a`（`adb -s 570bfecd`，root）。
+- 设备：Android 槽 `_a`（`adb -s <device-serial>`，root）。
 - 功放硬件统一为 `Digital PCM Volume=673`（`-18 dB`）、`AMP PCM Gain=18`（除特别说明外）。
 - 测试音：200 Hz 正弦 WAV，源文件 RMS 实测分别为 `-23.01 / -16.99 / -10.97 dBFS`，峰值恰为 `0.1 / 0.2 / 0.4`；输入幅度每档 +6 dB。
 - 主机 USB 麦克风当时 source `276`（source 编号随会话变化），录音 raw 单声道 48 kHz S16LE；`parecord` 必须带 `--latency-msec=100`，否则可能返回 0 字节。

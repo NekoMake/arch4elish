@@ -6,8 +6,8 @@
 
 # arch4elish
 
-让 **Xiaomi Pad 5 Pro 12.4（elish）** 在不改动 Android 的前提下跑起完整的 **Arch Linux ARM** 桌面。
-基于 [kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建镜像，刷入设备的 `linux` 分区，与 Android 组成 A/B 双系统：**A 槽 Android，B 槽 Arch Linux + Denial 桌面**。
+让 **Xiaomi Pad 5 Pro 12.4（elish）** 在不改动 Android 系统的前提下跑起完整的 **Arch Linux ARM** 桌面。
+基于 [kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建镜像，使用 kShim + UEFI 合体启动：Android 当前槽的 boot 分区由 Magisk / KernelSU 模块现场修补为「Android + kShim 选择器 + UEFI」，Linux 内核、DTB、GRUB 与 initramfs 放在 FAT32 `esp` 分区，根文件系统放在 `linux` 分区。开机默认进入 Android，也可在开机菜单或系统内切换进入 Arch Linux + Denial 桌面，无需每次 fastboot 刷写多个分区。
 
 ## 兼容设备
 
@@ -16,7 +16,7 @@
 | 机型 | Xiaomi Pad 5 Pro 12.4（`elish`，Snapdragon 870 / sm8250） |
 | 屏幕 | **CSOT** 与 **BOE** 两种面板 |
 | 指纹 | **FPC**（Truly 模组，已实机验证）与 **Goodix**（同一 libfprint 构建，待对应实机验收） |
-| 内核 | postmarketOS sm8250 fork，Linux 7.2 |
+| 内核 | postmarketOS sm8250 fork，Linux 7.3.8 |
 
 <img src="assets/readme/hardware-status.svg" width="100%" alt="硬件支持状态图：显示与交互、音频、连接、电源与充电、生物识别与相机、启动与桌面六组，分别标出可用、部分可用和不可用的项目">
 
@@ -30,36 +30,50 @@
 
 ## 快速开始
 
-<img src="assets/readme/dualboot-flow.svg" width="100%" alt="双系统安装流程：主机构建镜像 → fastboot 刷入 B 槽 → 开机经 GDM 登录进入 Denial → 用 qbootctl 在 Android 与 Arch Linux 之间切换；A 槽 Android 保持原厂">
+<img src="assets/readme/dualboot-flow.svg" width="100%" alt="UEFI 双系统流程：主机构建 root.img / esp.img / uefi.img 与模块 zip → fastboot 刷入 esp 与 linux → Android 安装模块修补当前槽 boot → 开机菜单或系统内请求页在 Android 与 Arch Linux 间切换">
 
 ### 准备
 
-- 一台 Xiaomi Pad 5 Pro 12.4（CSOT 或 BOE），已解锁并分好 `linux` / `esp` 分区
+- 一台 Xiaomi Pad 5 Pro 12.4（CSOT 或 BOE），已解锁 bootloader 并分好 `linux` / `esp` 分区；Android 侧已 root（Magisk 或 KernelSU）
 - 一台 Linux 构建主机，装有 Docker、Python、adb 与 `kupferbootstrap`（本仓库 `kupferbootstrap/` 为构建所用的 fork）
 - 设备私有文件：指纹 TA 与 hexagonfs 固件用 `tools/pull-android-files.sh` 从已连接的 Android 槽拉取；字体 JetBrains Maple Mono 另行下载（这些文件**不随仓库分发**）
+- 合体启动模块源码位于相邻仓库 `kShimC4elish`（fork 自 `lgs3137/kShimC4elish`），或通过 `ELISH_MODULE_DIR` / `--module-dir` 指定已构建的模块 zip
 
-完整从零构建教程（主机依赖、kupferbootstrap 配置、PKGBUILD 缓存同步、私有文件提取、镜像构建与 rootfs 注入、刷机）见 [docs/build-and-flash.md](docs/build-and-flash.md)；私有文件路径与提取方法见 [docs/build-and-flash.md › 获取设备私有文件](docs/build-and-flash.md#获取设备私有文件字体--qualcomm-固件--ta)。
+完整从零构建教程（主机依赖、kupferbootstrap 配置、PKGBUILD 缓存同步、私有文件提取、UEFI 镜像构建与刷机）见 [docs/build-and-flash.md](docs/build-and-flash.md)；私有文件路径与提取方法见 [docs/build-and-flash.md › 获取设备私有文件](docs/build-and-flash.md#获取设备私有文件字体--qualcomm-固件--ta)。
 
 ### 1. 构建镜像
 
-在 Linux 主机上用 `kupferbootstrap image build` 生成镜像。主机依赖、`kupferbootstrap.toml` 初始化、PKGBUILD 缓存同步、`rootfs/` 注入和开机动画开关，全部见 **[docs/build-and-flash.md › 镜像构建](docs/build-and-flash.md#镜像构建主机)**。
+在 Linux 主机上用 `kupferbootstrap image build` 生成 `root.img`、FAT32 `esp.img`、`uefi.img`、Magisk / KernelSU 模块 zip 和 `SHA256SUMS`，并自动应用仓库 `rootfs/` 覆盖。UEFI 固件与 GRUB 素材按固定 commit + SHA256 自动下载并缓存。主机依赖、`kupferbootstrap.toml` 初始化、PKGBUILD 缓存同步和开机动画开关，全部见 **[docs/build-and-flash.md › 镜像构建](docs/build-and-flash.md#镜像构建主机)**。
 
-### 2. 刷入 B 槽
+### 2. 刷入 ESP 与安装模块
 
-全程只动 B 槽，Android 不受影响。首次安装的 recovery 分区教程（缩小 `userdata`、创建 `esp`/`linux`）与直接 `fastboot flash` 写入 `boot.img` / `root.img` 的完整步骤见 **[docs/build-and-flash.md › 刷机](docs/build-and-flash.md#flash)**。
+- **首次安装**：`fastboot flash esp ...-esp.img`、`fastboot flash linux ...-root.img`，不再需要刷 `boot_b` 或擦 `dtbo_b`。
+- **从旧 A/B 方案原地迁移**：保留 `linux` 分区和 `/home/user` 数据，只刷新的 `esp.img`；`boot_a`/`boot_b` 不需要 fastboot 操作。
+- **安装 Android 侧模块**：在 Android 的 Magisk / KernelSU 中安装 `elish-uefi-boot-magisk-*.zip` 或 `elish-uefi-boot-ksu-*.zip`。模块会备份当前槽原厂 boot，并用 kShim + UEFI 重打包当前活动槽 boot；默认启动 Android，菜单 5 秒可用触摸点击或音量键临时选择、电源键确认。模块同时携带 CSOT / BOE 两份 NT36523 触摸固件，运行时按面板选择。
+
+完整步骤见 **[docs/build-and-flash.md › 刷机](docs/build-and-flash.md#flash)**。Linux 单系统不需要合体 BOOT 与 Android 模块，直接刷 `uefi.img` + `esp.img` + `root.img`（详见同一文档，尚未实机验证）。
 
 ### 3. 开机登录
 
-开机后由 GDM 进入登录界面，输入用户密码即可进入 Denial 桌面。首次开机默认 shell 为 fish，终端为 kitty。
+默认进入 Android；在模块操作按钮 / KernelSU WebUI / Linux 侧 `elish-next-boot` 请求下次启动 UEFI 后，开机菜单触摸点击或按键选择 UEFI 进入 Arch Linux。系统由 GDM 进入登录界面，输入用户密码即可进入 Denial 桌面。首次开机默认 shell 为 fish，终端为 kitty。
 
 ## 日常使用
 
 ### 切换 Android / Linux
 
+Android 侧：Magisk 模块操作按钮会切换下次启动目标；KernelSU 使用模块自带原生 WebUI（`webroot/index.html`）查看状态并选择 Android / UEFI / auto。
+
+Linux 侧：
+
 ```sh
-qbootctl set_active a   # 下次启动进入 Android
-qbootctl set_active b   # 下次启动进入 Arch Linux
+sudo elish-next-boot status                  # 查看当前槽与请求页
+sudo elish-next-boot request android         # 下次启动 Android
+sudo elish-next-boot request uefi            # 下次启动 UEFI / Linux
+sudo elish-next-boot request auto            # 取消覆盖，回退菜单默认项
+sudo elish-next-boot request uefi --reboot   # 写入后重启
 ```
+
+请求页写在合体 boot 的 kShim manifest 内（2 × 4 KiB，带 generation 与 CRC32），只写 4 KiB，不重写整个 boot 分区。优先级为：有效请求页 > 开机菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项（首次安装默认 Android）。
 
 ### 音量
 
@@ -71,13 +85,13 @@ qbootctl set_active b   # 下次启动进入 Arch Linux
 
 ### 更新内核
 
-在设备上 `pacman -U` 新构建的内核包即可，pacman hook 会自动重建 initramfs 并重刷 `boot_b`，无需走完整刷机流程。
+在设备上 `pacman -U` 新构建的内核包即可，pacman hook 会自动重建 initramfs 并更新 ESP（`/boot`）中的 `Image`、变体 DTB 和 `grub.cfg`，不再重打 `aboot.img` 或刷写 boot 分区。Android OTA 后需重新 root 并重装本模块才能恢复合体启动。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
-| [docs/build-and-flash.md](docs/build-and-flash.md) | 从零构建教程、目录结构、设备私有文件、镜像构建与 rootfs 注入、刷机、双系统切换、USB 网络、上游依赖 |
+| [docs/build-and-flash.md](docs/build-and-flash.md) | 从零构建教程、目录结构、设备私有文件、UEFI 镜像构建、刷机与模块安装、双系统切换、USB 网络、上游依赖 |
 | [docs/desktop.md](docs/desktop.md) | GDM / Denial 登录器、kitty + fish 终端栈、字体、传感器与自动旋转 |
 | [docs/hardware.md](docs/hardware.md) | 充电、时钟、扬声器、指纹、震动、开机画面 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 显示合成、WiFi MAC、pacman 源、sudo faillock 等踩坑记录 |
@@ -88,9 +102,9 @@ qbootctl set_active b   # 下次启动进入 Arch Linux
 
 > 本项目由 Kimi K3、DeepSeek V4.1F、GLM 5.3 Flash / 5.4、GPT 6.1 Sol 和作者本人（黑奴）共同完成。
 
-<img src="assets/readme/credits.svg" width="100%" alt="致谢：kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453 参考仓库、Simple Icons；并欢迎通过 Issue、PR 和实机测试反馈参与">
+<img src="assets/readme/credits.svg" width="100%" alt="致谢：kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、kShimC4elish、lgs3137、Magma-71453 参考仓库、Simple Icons；并欢迎通过 Issue、PR 和实机测试反馈参与">
 
-本项目站在以下工作的基础上：[kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建框架、[postmarketOS sm8250 内核](https://gitlab.postmarketos.org/soc/qualcomm-sm8250/linux)、[Denial](https://denialwm.github.io) 桌面、Arch Linux ARM 用户态包、[qsee-supplicant](https://github.com/wrobelda/qsee-supplicant)，以及 [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm) 的设备经验。完整列表见 [docs/build-and-flash.md › 致谢与上游依赖](docs/build-and-flash.md#致谢与上游依赖)。
+本项目站在以下工作的基础上：[kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建框架、[postmarketOS sm8250 内核](https://gitlab.postmarketos.org/soc/qualcomm-sm8250/linux)、[Denial](https://denialwm.github.io) 桌面、Arch Linux ARM 用户态包、[qsee-supplicant](https://github.com/wrobelda/qsee-supplicant)、[kShimC4elish](https://github.com/lgs3137/kShimC4elish) 与 [xiaomi-elish-linux](https://github.com/lgs3137/xiaomi-elish-linux) 的 UEFI 启动方案，以及 [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm) 的设备经验。完整列表见 [docs/build-and-flash.md › 致谢与上游依赖](docs/build-and-flash.md#致谢与上游依赖)。
 
 ## 欢迎参与
 

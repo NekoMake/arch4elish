@@ -63,3 +63,62 @@
   probe 超时路径释放 `ts` 后 panel follower 仍挂在 panel 上，后续 prepare 解引用
   已释放对象。已改为显式 `drm_panel_add_follower()` 并在 probe 失败与 `remove()`
   中解除；实机多次启动及重刷后 0 Oops，触摸屏正常。
+
+## 启动链（kShim + UEFI）
+
+- **首次 UEFI 启动报 `/elish-csot.dtb not found`（2026-12-26）**：`BOOTAA64.EFI` 是
+  `grub-mkstandalone` 生成的，内嵌固定大小的 `boot/grub/grub.cfg`；外部
+  `EFI/BOOT/grub.cfg` 被忽略。`kupferbootstrap/src/kupferbootstrap/image/uefi.py`
+  的 `patch_grub_standalone_config()` 会在构建时等长原地替换内嵌 tar 条目（新配置用
+  换行填充），设备端 `update-bootimg` 也做同样修补。只改外部文件会导致 GRUB 仍加载
+  旧配置；改完需重新 `image build` 或重新运行 `update-bootimg`。
+- **请求页与 AVB / OTA**：模块安装后活动槽 boot 变为「原厂 Android + kShim + UEFI」
+  合体镜像，AVB hash 失配是预期，必须保持 bootloader 解锁，不要刷 `vbmeta` 或重新锁
+  bootloader。Android OTA 会覆盖活动槽 boot，升级后需重新 root 并重装
+  `elish-uefi-boot` 模块；ESP 与 `linux` 分区不受影响。
+- **切换系统只写请求页**：不要用 `dd` 整分区或 `qbootctl set_active` 切换系统。Android
+  用模块按钮 / KernelSU WebUI，Linux 用 `sudo elish-next-boot request android|uefi|auto`；
+  请求页为 2 × 4 KiB（`ELISHREQ`，取最高有效 generation，CRC32 校验，损坏回退另一页），
+  优先级为有效请求页 > 菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项。
+- **模块还原**：原厂 boot 备份在 `/data/adb/elish-uefi-boot/boot${SLOT}.img`（附
+  `.sha256`）。`elish-boot-repack restore --device /dev/block/by-name/boot_${SLOT} --backup
+  /data/adb/elish-uefi-boot/boot${SLOT}.img` 仅在当前仍是合体镜像时逐字节还原；若已被
+  OTA 覆盖则跳过，避免把旧镜像写回新系统。
+- **ESP 容量与扇区**：`esp.img` 使用 FAT32 + 4096 B 逻辑扇区，默认 320 MiB，下限
+  260 MiB、上限 476 MiB；小于 260 MiB 会 `mkfs.vfat` 失败或无法刷入。
+- **netconsole 调试启动/重启问题（2026-12-26）**：设备每次启动后需重新配置（非持久）：
+  `modprobe netconsole`，在 `/sys/kernel/config/netconsole/target1` 写
+  `dev_name=usb0`、`local_ip=172.16.42.1`、`remote_ip=172.16.42.2`、
+  `local_port=6665`、`remote_port=6666`、`remote_mac=<主机 USB 网卡 MAC>`、`enabled=1`，
+  并 `echo 8 > /proc/sys/kernel/printk` 让 printk 全部输出。主机 USB 网卡 MAC 每次
+  重新枚举会变，需从 `/sys/class/net/<usb-iface>/address` 读取；主机监听 UDP 6666。
+- **刚启动就重启延迟 / 偶发卡死（2026-12-26 修复）**：`iio-sensor-proxy` 开机后约
+  33 秒阻塞在同步传感器初始化（SDSP registry 未就绪，期间不处理 SIGTERM），而 unit
+  默认 `TimeoutStopSec=90s`，导致重启等待 28–30 秒甚至更久。drop-in
+  `rootfs/etc/systemd/system/iio-sensor-proxy.service.d/10-hexagonrpcd.conf` 增加
+  `TimeoutStopSec=2s` 后，实机 5 轮 SSH 一上线立即重启全部在 42–49 秒内恢复；日志可见
+  `iio-sensor-proxy.service: State 'stop-sigterm' timed out. Killing.` 后正常停止
+  `hexagonrpcd-sdsp`。
+- **USB gadget 网卡/网络**：Linux 下设备为 `172.16.42.1`，主机为 `172.16.42.2`；网卡名
+  每次重新枚举可能变化，用 `ip -br addr` 确认。主机 Docker 刷新 iptables 会清掉自定义
+  FORWARD 规则，断网先查这里。
+- **kShim 菜单触摸（NT36523，2026-12-26 修复）**：
+  - `CrQupResources` 的 `bus_pins`/`bus_config` 数组越界写坏相邻字段，导致 GPIO10
+    （SCLK）被误写成 `0x00c3`；QUP4 SE4 正确映射为 GPIO8 MISO / GPIO9 MOSI /
+    GPIO10 SCLK / GPIO11 CS，IRQ 为 GPIO39；TLMM 偏移必须用 SM8250 `pins_8250` 表
+    （GPIO8–11 `0x908000`–`0x90B000`，GPIO39 `0x527000`，加 base `0xF000000`），
+    不能按 `0x1000 * pin` 或 8150 表计算。
+  - 触摸芯片在关机/重启时被原厂驱动写 `HOST_CMD=0x11` 进入 deep sleep，kShim 必须先
+    自行加载 NT36523 固件（header/ILM/DLM/info、bootloader reset、hw CRC、分块写
+    SRAM、auto-copy、FW CRC、boot ready），并在 `boot_ready` 后等待
+    `RESET_STATE_REK (0xA1)`；成功后 `fw_state=0xA3`。固件不放在 `runtime` 槽位，
+    而是作为 manifest `Blob`（`Firmware-csot` / `Firmware-boe`）随合体 boot 携带，
+    运行时按 bootargs `msm_drm.dsi_display0=`（`k81_42_02_0a` CSOT / `k81_35_02_0b`
+    BOE）选择。
+  - Linux 下触摸时 GPIO39 只有很短的上升沿脉冲（空闲低、8mA 上拉），菜单帧循环约
+    30 ms/帧会完全漏掉边沿；`kshim_nvt_poll()` 改为每帧无条件读取事件缓冲，不再依赖
+    IRQ 电平。Atlas 行此前忽略指针 `CLICKED`，触摸只能改焦点，需按电源键确认；现在
+    Atlas 行允许指针点击直接调用 `KshimConfirmIndex()`。
+  - 实机验证：CSOT+FPC 设备触摸点击菜单 **UEFI** 行约 20 秒进入 UEFI/Linux；最终
+    模块 zip 含默认 5 秒超时与双固件，Android 重启约 34 秒正常启动。BOE 触摸固件
+    选择未在 BOE 实机验证。
