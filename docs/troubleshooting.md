@@ -80,6 +80,8 @@
   用模块按钮 / KernelSU WebUI，Linux 用 `sudo elish-next-boot request android|uefi|auto`；
   请求页为 2 × 4 KiB（`ELISHREQ`，取最高有效 generation，CRC32 校验，损坏回退另一页），
   优先级为有效请求页 > 菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项。
+  有效请求页（`android`/`uefi`）会跳过菜单直接启动目标；需要菜单时写 `auto`。以普通用户
+  运行 `elish-next-boot` 且未指定 `--boot` 时会直接提示需要 `sudo`，避免误报找不到 boot。
 - **模块还原**：原厂 boot 备份在 `/data/adb/elish-uefi-boot/boot${SLOT}.img`（附
   `.sha256`）。`elish-boot-repack restore --device /dev/block/by-name/boot_${SLOT} --backup
   /data/adb/elish-uefi-boot/boot${SLOT}.img` 仅在当前仍是合体镜像时逐字节还原；若已被

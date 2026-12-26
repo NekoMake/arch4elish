@@ -552,13 +552,13 @@ fastboot reboot
 
 双系统通过合体 boot 内的请求页选择下次启动目标，**不切换 A/B 活动槽**。kShim 在 manifest 中预留 2 × 4 KiB 请求页（magic `ELISHREQ` + version + target + generation + flags + CRC32），读取两页并取最高有效 generation；某一页损坏时回退到另一页。Android 与 Linux 都只写其中一页（4 KiB），不重写整个 boot 分区。
 
-优先级：**有效请求页 > 开机菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项**（首次安装默认 Android）。请求写入 `auto` 表示不覆盖默认项。
+优先级：**有效请求页 > 开机菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项**（首次安装默认 Android）。有效请求页（`android` 或 `uefi`）会**跳过开机菜单**直接启动对应目标；请求写入 `auto` 表示不覆盖默认项，此时才显示菜单。充电启动优先于请求页，跳过菜单直接启动 Android 基镜像以显示 Android 自带充电页面。
 
 Android 侧：
 
 - **Magisk**：模块操作按钮显示当前状态，并在 `android` 与 `uefi` 之间切换下次启动目标。
 - **KernelSU**：模块自带原生 WebUI（`webroot/index.html`）可查看状态并选择「下次启动 Android / 下次启动 UEFI / Linux / 自动」。
-- 开机时 kShim 菜单默认 Android、倒计时 5 秒；倒计时结束前可用触摸点击菜单项直接确认，或音量键选择、电源键确认。模块同时携带 CSOT / BOE 两份 NT36523 触摸固件，运行时按 bootargs 面板选择。
+- 开机时 kShim 菜单默认 Android、倒计时 5 秒；倒计时结束前可用触摸点击菜单项直接确认，或音量键选择、电源键确认。模块同时携带 CSOT / BOE 两份 NT36523 触摸固件，运行时按 bootargs 面板选择。关机插电的充电启动会跳过菜单直接启动 Android 基镜像，显示 Android 自带充电页面。
 
 Linux 侧（需 root）：
 
@@ -570,7 +570,9 @@ sudo elish-next-boot request auto            # 取消覆盖，回退菜单默认
 sudo elish-next-boot request uefi --reboot   # 写入后重启
 ```
 
-- 请求页在重启后仍保留，直到被下一次请求覆盖；切到 Android 前确保没有未保存数据。
+- 请求页在重启后仍保留，直到被下一次请求覆盖；设置有效请求页后下次开机会跳过菜单直接进入对应系统，需要菜单时请先 `request auto`。切到 Android 前确保没有未保存数据。
+- `elish-next-boot` 访问活动槽 boot 分区需要 root；不带 `--boot` 且以普通用户运行时会直接报错并提示使用 `sudo`，不会误报找不到合体 boot。
+- **2026-12-26 晚间实机验证（CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261226`）**：默认/无请求与 `auto` 启动 `kshim,diag` 为 `gui=0`（Android 约 43 秒）；Android 模块 CLI 写 `uefi` 后重启约 30 秒 Linux SSH 可用；Linux 端普通用户运行 `elish-next-boot status` 输出 sudo 提示，`sudo elish-next-boot request android --reboot` 后 Android 约 31 秒启动且 `kshim,diag` 为 `gui=-1`（菜单被跳过）。
 - `qbootctl set_active a|b` 不再用于切换系统；`qbootctl.service` 仅用于标记当前槽启动成功。
 - 设备无 RTC，每次开机时间可能跳回 1972；Linux 侧有 `elish-clock-restore` 自动恢复，进入 Android 后如遇证书/网络异常可手动校时。
 
@@ -602,7 +604,7 @@ iptables -I FORWARD 1 -o <usb-if> -m state --state RELATED,ESTABLISHED -j ACCEPT
 - **rootfs 覆盖文件属主**：仓库文件属主是普通用户，注入镜像/设备时必须 `--owner=0 --group=0 --numeric-owner` 或作为 root 解包；否则 `elish-firstboot`/systemd 服务权限异常。
 - **GRUB standalone 忽略外部 `grub.cfg`**：上游 `BOOTAA64.EFI` 是 `grub-mkstandalone` 生成的，内嵌固定大小的 `boot/grub/grub.cfg`；只改 `EFI/BOOT/grub.cfg` 不会生效，启动会报 `/elish-<variant>.dtb not found` 或加载旧配置。`image build` 与设备端 `update-bootimg` 会等长原地替换内嵌 tar 条目（新配置用换行填充），两侧必须保持一致。
 - **模块修改 boot 与 AVB / OTA**：安装模块后活动槽 boot 不再是原厂签名镜像，AVB hash 失配属于预期；必须保持 bootloader 解锁，不要刷 `vbmeta` 或重新锁 bootloader。Android OTA 会恢复原厂 boot，之后需重新 root 并重装模块。
-- **请求页只写 4 KiB**：不要用 `dd` 整分区覆盖 boot 来切换系统；Android 用模块按钮 / KernelSU WebUI，Linux 用 `elish-next-boot`，它们只更新 manifest 中的一页请求页。若读不到合体镜像，先确认模块已安装且当前槽 boot 未被 OTA 覆盖。
+- **请求页只写 4 KiB**：不要用 `dd` 整分区覆盖 boot 来切换系统；Android 用模块按钮 / KernelSU WebUI，Linux 用 `elish-next-boot`，它们只更新 manifest 中的一页请求页。若读不到合体镜像，先确认模块已安装且当前槽 boot 未被 OTA 覆盖。有效请求页会跳过菜单直接启动目标，需要菜单时写 `request auto`；`elish-next-boot` 默认路径需要 root（`sudo`），非 root 运行会直接提示而不会误报找不到 boot。
 - **ESP 大小与扇区**：ESP 镜像使用 FAT32 + 4096 B 逻辑扇区，下限 260 MiB、上限 476 MiB（设备 `esp` 分区大小），默认 320 MiB；分区小于 260 MiB 时 `mkfs.vfat`/刷机都会失败，需回到分区步骤重建。
 - **BOE 面板的 UEFI DTB**：`uefi.img` 内嵌的是 Mu-Silicium 参考 DTB（CSOT），BOE 仍复用该 UEFI DTB、由 GRUB 加载 ESP 中的 BOE 设备 DTB；该组合尚未在 BOE 实机验证，首次使用请先备份并准备回滚。
 - **字体/固件缺失不影响能否开机**，但会导致桌面字体回退、传感器/指纹不可用；按“获取设备私有文件”补齐后再构建。

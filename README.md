@@ -49,13 +49,13 @@
 
 - **首次安装**：`fastboot flash esp ...-esp.img`、`fastboot flash linux ...-root.img`，不再需要刷 `boot_b` 或擦 `dtbo_b`。
 - **从旧 A/B 方案原地迁移**：保留 `linux` 分区和 `/home/user` 数据，只刷新的 `esp.img`；`boot_a`/`boot_b` 不需要 fastboot 操作。
-- **安装 Android 侧模块**：在 Android 的 Magisk / KernelSU 中安装 `elish-uefi-boot-magisk-*.zip` 或 `elish-uefi-boot-ksu-*.zip`。模块会备份当前槽原厂 boot，并用 kShim + UEFI 重打包当前活动槽 boot；默认启动 Android，菜单 5 秒可用触摸点击或音量键临时选择、电源键确认。模块同时携带 CSOT / BOE 两份 NT36523 触摸固件，运行时按面板选择。
+- **安装 Android 侧模块**：在 Android 的 Magisk / KernelSU 中安装 `elish-uefi-boot-magisk-*.zip` 或 `elish-uefi-boot-ksu-*.zip`。模块会备份当前槽原厂 boot，并用 kShim + UEFI 重打包当前活动槽 boot；默认启动 Android，菜单 5 秒可用触摸点击或音量键临时选择、电源键确认。模块同时携带 CSOT / BOE 两份 NT36523 触摸固件，运行时按面板选择。关机插电的充电启动会跳过菜单直接进入 Android 自带充电页面。
 
 完整步骤见 **[docs/build-and-flash.md › 刷机](docs/build-and-flash.md#flash)**。Linux 单系统不需要合体 BOOT 与 Android 模块，直接刷 `uefi.img` + `esp.img` + `root.img`（详见同一文档，尚未实机验证）。
 
 ### 3. 开机登录
 
-默认进入 Android；在模块操作按钮 / KernelSU WebUI / Linux 侧 `elish-next-boot` 请求下次启动 UEFI 后，开机菜单触摸点击或按键选择 UEFI 进入 Arch Linux。系统由 GDM 进入登录界面，输入用户密码即可进入 Denial 桌面。首次开机默认 shell 为 fish，终端为 kitty。
+默认进入 Android；在模块操作按钮 / KernelSU WebUI / Linux 侧 `elish-next-boot` 设置有效请求页（`uefi` 或 `android`）后，下次开机会跳过菜单直接进入对应系统；请求 `auto` 时回到 5 秒菜单，可用触摸点击或音量键选择 UEFI 进入 Arch Linux。系统由 GDM 进入登录界面，输入用户密码即可进入 Denial 桌面。首次开机默认 shell 为 fish，终端为 kitty。
 
 ## 日常使用
 
@@ -73,7 +73,7 @@ sudo elish-next-boot request auto            # 取消覆盖，回退菜单默认
 sudo elish-next-boot request uefi --reboot   # 写入后重启
 ```
 
-请求页写在合体 boot 的 kShim manifest 内（2 × 4 KiB，带 generation 与 CRC32），只写 4 KiB，不重写整个 boot 分区。优先级为：有效请求页 > 开机菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项（首次安装默认 Android）。
+请求页写在合体 boot 的 kShim manifest 内（2 × 4 KiB，带 generation 与 CRC32），只写 4 KiB，不重写整个 boot 分区。优先级为：有效请求页 > 开机菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项（首次安装默认 Android）。有效请求页（`android` 或 `uefi`）会直接跳过菜单启动对应目标；`auto` 或无效请求页才显示菜单。充电启动（`androidboot.mode=charger` 或 PMIC 充电启动原因）优先于请求页：跳过菜单直接启动 Android 基镜像，以使用 Android 自带充电页面。
 
 ### 音量
 

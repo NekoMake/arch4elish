@@ -23,7 +23,7 @@
 ```text
 Android 活动槽 boot（boot_a/boot_b；由 Magisk/KernelSU 模块现场修补并写回）
    │  原厂 Android kernel/ramdisk + kShim 选择器 + UEFI BootShim/FD（UEFI-only，不嵌 Linux 内核）
-   │  默认 Android，菜单 5 秒；有效请求页 > 触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项
+   │  默认 Android，菜单 5 秒；有效请求页（android/uefi）跳过菜单直接启动；否则 触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项；充电启动优先直接进 Android
    ├─ Android：直接跳转原厂内核/ramdisk（不切换 A/B 槽）
    └─ UEFI：kShim FreeExec → BootShim/FD → GRUB BOOTAA64.EFI（内嵌 grub.cfg）
    ▼
@@ -41,6 +41,7 @@ linux       ext4，LABEL=kupfer_root（root.img，约 7.62 GiB 起）
 已实机验收的能力与未完成项见 [README.md](README.md) 与 [TODO.md](TODO.md)；
 硬件/桌面细节见 `docs/hardware.md`、`docs/desktop.md`、`BOOT-SPLASH.md`。
 **2026-12-26 实机验证（CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261226`）**：模块修补/还原、默认 Android、UEFI→GRUB→Linux、双向请求页切换、设备端 `update-bootimg` 幂等更新、`iio-sensor-proxy` 关机 2 秒超时修复、kShim 菜单触摸（点击 UEFI 约 20 秒进入 UEFI/Linux）均已验证；BOE、Goodix、BOE 触摸固件选择与 Linux 单系统（`uefi.img` 刷 `boot_b`）未验证。
+**2026-12-26 晚间实机验证（CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261226`）**：有效请求页（`android`/`uefi`）直接跳过菜单启动对应目标，`auto` 回菜单；充电启动优先直接进入 Android 充电页面（冷插电路径待测）；`elish-next-boot` 默认路径非 root 直接提示 sudo。实测默认/`auto` 启动 `kshim,diag` 为 `gui=0`，`request uefi` 后约 30 秒 Linux SSH 可用，`sudo request android --reboot` 后约 31 秒 Android 启动且 `gui=-1`。
 **历史记录不等于当前构建的验收**：涉及新镜像、新内核或新变体时必须重新实测。
 
 ## 2. 硬性约束
@@ -260,7 +261,7 @@ Release 资源通常为 `root.img.zst.part-*`、`esp.img`、`uefi.img`、模块 
 | Wi-Fi / 蓝牙 | QCA6390 报全零 MAC：`elish-mac-address` 从设备身份派生本机管理地址，`wlp-mac.service` 在 NetworkManager 前写 WLAN MAC，`elish-bt-mac.service` 在 bluetooth 后写 mgmt 地址；地址绝不硬编码，只装 service 不装脚本会导致 203/EXEC |
 | 指纹 | FPC（Truly，本机已验证录入/识别）与 Goodix（待对应实机验收）共用 `libfprint-goodixqsee`/`qsee-supplicant`，但设备包与 DTB 互斥；FPC 用 `...-{csot,boe}-fpc` 变体、L4C 1.8V、`fpcenu` TA；Goodix 用原节点与 `gfenu`；`gdm-fingerprint` PAM 栈单独存在，不得合并进 `gdm-password`；`tools/fingerprint` 的数据库导出/回灌预检门禁不得绕过 |
 | 显示色彩/HDR/CABC | `rootfs/usr/local/bin/elish-display-color`（+ GTK 应用与 user service）、`elish-hdr`、`rootfs/usr/share/color/icc/elish/`；内核补丁 `0005`–`0007`、`0028`–`0030`、`0033` 与 `rootfs/etc/udev/rules.d/82-elish-panel-cabc.rules`、`50-elish-colord.rules` 配套；改面板补丁/ICC 后必须按 CSOT/BOE 分别验证 |
-| 启动选择 | 合体 boot 内 2 × 4 KiB 请求页（`ELISHREQ`，最高有效 generation，CRC32 校验，损坏回退另一页）；优先级：有效请求页 > 菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项（首次安装 Android），`auto` 不覆盖；Android 用模块按钮 / KernelSU WebUI，Linux 用 `elish-next-boot`；菜单支持 NT36523 触摸点击直接确认，模块同时携带 CSOT/BOE 双固件并按 bootargs 面板运行时选择；不要 `dd` 整分区或 `qbootctl set_active` |
+| 启动选择 | 合体 boot 内 2 × 4 KiB 请求页（`ELISHREQ`，最高有效 generation，CRC32 校验，损坏回退另一页）；优先级：有效请求页 > 菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项（首次安装 Android），`auto` 不覆盖；有效请求页（`android`/`uefi`）跳过菜单直接启动目标；充电启动（`androidboot.mode=charger` 或 PMIC 充电启动原因）优先跳过菜单直接启动 Android 基镜像以显示 Android 充电页面（无 Android 基镜像才回退内置充电界面）；Android 用模块按钮 / KernelSU WebUI，Linux 用 `elish-next-boot`（默认路径需 root，非 root 会提示 sudo）；菜单支持 NT36523 触摸点击直接确认，模块同时携带 CSOT/BOE 双固件并按 bootargs 面板运行时选择；不要 `dd` 整分区或 `qbootctl set_active` |
 | 开机画面 | `pkgbuilds/device/elish-boot-splash/` + `profiles.default`；主题必须固定 `DejaVu Sans 12` / `DejaVu Sans Mono 12`，避免 initramfs 塞入 CJK 大字体（当前 `/boot` 为 320 MiB FAT32 ESP，旧 85 MiB `/boot` 已不再使用）；`/etc/mkinitcpio.conf.d/` 不是 kupfer 路径，正确位置是 `/etc/kupfer/mkinitcpio.conf.d/` |
 | 震动 | 本机没有物理震动马达，PM8150B haptics 软件链路已结案，不再继续适配 |
 
