@@ -102,9 +102,9 @@ sudo elish-next-boot request uefi --reboot   # 写入后重启
 
 > 本项目由 Kimi K3、DeepSeek V4.1F、GLM 5.3 Flash / 5.4、GPT 6.1 Sol 和作者本人（黑奴）共同完成。
 
-<img src="assets/readme/credits.svg" width="100%" alt="致谢：kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、kShimC4elish、lgs3137、Magma-71453 参考仓库、Simple Icons；并欢迎通过 Issue、PR 和实机测试反馈参与">
+<img src="assets/readme/credits.svg" width="100%" alt="致谢：kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453 参考仓库、kShimC4elish、xiaomi-elish-linux、xiaomi-elish-firmware、lgs3137、lujianhua、Simple Icons；并欢迎通过 Issue、PR 和实机测试反馈参与">
 
-本项目站在以下工作的基础上：[kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建框架、[postmarketOS sm8250 内核](https://gitlab.postmarketos.org/soc/qualcomm-sm8250/linux)、[Denial](https://denialwm.github.io) 桌面、Arch Linux ARM 用户态包、[qsee-supplicant](https://github.com/wrobelda/qsee-supplicant)、[kShimC4elish](https://github.com/lgs3137/kShimC4elish) 与 [xiaomi-elish-linux](https://github.com/lgs3137/xiaomi-elish-linux) 的 UEFI 启动方案，以及 [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm) 的设备经验。完整列表见 [docs/build-and-flash.md › 致谢与上游依赖](docs/build-and-flash.md#致谢与上游依赖)。
+本项目站在以下工作的基础上：[kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建框架、[postmarketOS sm8250 内核](https://gitlab.postmarketos.org/soc/qualcomm-sm8250/linux)、[Denial](https://denialwm.github.io) 桌面、Arch Linux ARM 用户态包、[qsee-supplicant](https://github.com/wrobelda/qsee-supplicant)、[kShimC4elish](https://github.com/lgs3137/kShimC4elish)（本仓库使用 [NekoMake/kShimC4elish](https://github.com/NekoMake/kShimC4elish) fork）与 [xiaomi-elish-linux](https://github.com/lgs3137/xiaomi-elish-linux) 的 UEFI 启动方案、[lujianhua/xiaomi-elish-firmware](https://github.com/lujianhua/xiaomi-elish-firmware) 的触摸固件与 hexagonfs 参考，以及 [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm) 的设备经验。完整列表见 [docs/build-and-flash.md › 致谢与上游依赖](docs/build-and-flash.md#致谢与上游依赖)。
 
 ## 欢迎参与
 

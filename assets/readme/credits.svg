@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg"
-     width="1200" height="380" viewBox="0 0 1200 380"
+     width="1200" height="512" viewBox="0 0 1200 512"
      role="img" aria-labelledby="title desc">
   <title id="title">arch4elish 致谢与参与</title>
-  <desc id="desc">arch4elish 建立在这些项目之上：kupferbootstrap 构建框架、postmarketOS sm8250 内核、Denial 桌面、Arch Linux ARM 用户态包、qsee-supplicant、Magma-71453 参考仓库、Simple Icons 的 Arch 标志；并欢迎提交 Issue、PR 或实机测试反馈。</desc>
+  <desc id="desc">arch4elish 建立在这些项目之上：kupferbootstrap 构建框架、postmarketOS sm8250 内核、Denial 桌面、Arch Linux ARM 用户态包、qsee-supplicant、Magma-71453 参考仓库、kShimC4elish 启动菜单与请求页、xiaomi-elish-linux 的 UEFI 启动素材、lujianhua/xiaomi-elish-firmware 的触摸固件与 hexagonfs 参考、Simple Icons 的 Arch 标志；并欢迎提交 Issue、PR 或实机测试反馈。</desc>
 
-  <rect width="1200" height="380" rx="24" fill="#241D2B"/>
+  <rect width="1200" height="512" rx="24" fill="#241D2B"/>
 
   <g id="heading" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
     <text x="64" y="64" font-size="30" font-weight="700" fill="#F5EEF7">致谢</text>
@@ -17,25 +17,25 @@
       <rect width="248" height="104" rx="14" fill="#2F2639"/>
       <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">kupferbootstrap</text>
       <text x="20" y="62" font-size="14" fill="#B9A3C9">镜像与软件包构建框架</text>
-      <text x="20" y="84" font-size="13" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">gitlab.com/kupfer</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">gitlab.com/kupfer</text>
     </g>
     <g transform="translate(344 112)">
       <rect width="248" height="104" rx="14" fill="#2F2639"/>
       <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">postmarketOS sm8250</text>
-      <text x="20" y="62" font-size="14" fill="#B9A3C9">内核 7.2 基线与设备树</text>
-      <text x="20" y="84" font-size="13" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">soc/qualcomm-sm8250/linux</text>
+      <text x="20" y="62" font-size="14" fill="#B9A3C9">内核 7.3.8 基线与设备树</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">soc/qualcomm-sm8250/linux</text>
     </g>
     <g transform="translate(624 112)">
       <rect width="248" height="104" rx="14" fill="#2F2639"/>
       <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">Denial</text>
       <text x="20" y="62" font-size="14" fill="#B9A3C9">手机桌面 shell 与 hapticd</text>
-      <text x="20" y="84" font-size="13" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">denialwm.github.io</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">denialwm.github.io</text>
     </g>
     <g transform="translate(904 112)">
       <rect width="248" height="104" rx="14" fill="#2F2639"/>
       <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">Arch Linux ARM</text>
       <text x="20" y="62" font-size="14" fill="#B9A3C9">GNOME / GDM 等用户态软件包</text>
-      <text x="20" y="84" font-size="13" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">archlinuxarm.org</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">archlinuxarm.org</text>
     </g>
 
     <!-- row 2 -->
@@ -43,25 +43,52 @@
       <rect width="248" height="104" rx="14" fill="#2F2639"/>
       <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">qsee-supplicant</text>
       <text x="20" y="62" font-size="14" fill="#B9A3C9">QSEE TEE 加载器，指纹栈组件</text>
-      <text x="20" y="84" font-size="13" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">github.com/wrobelda</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">github.com/wrobelda</text>
     </g>
     <g transform="translate(344 236)">
       <rect width="248" height="104" rx="14" fill="#2F2639"/>
       <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">Magma-71453 参考仓库</text>
       <text x="20" y="62" font-size="14" fill="#B9A3C9">内核配置起点与设备经验</text>
-      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">Magma-71453/…mipad5pro-archlinuxarm</text>    </g>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">Magma-71453/…archlinuxarm</text>
+    </g>
     <g transform="translate(624 236)">
+      <rect width="248" height="104" rx="14" fill="#2F2639"/>
+      <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">kShimC4elish</text>
+      <text x="20" y="62" font-size="14" fill="#B9A3C9">启动菜单 · 请求页 · 重打包基础</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">NekoMake/kShimC4elish</text>
+    </g>
+    <g transform="translate(904 236)">
+      <rect width="248" height="104" rx="14" fill="#2F2639"/>
+      <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">xiaomi-elish-linux</text>
+      <text x="20" y="62" font-size="14" fill="#B9A3C9">UEFI BootShim/FD 与 GRUB 素材</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">lgs3137/xiaomi-elish-linux</text>
+    </g>
+
+    <!-- row 3 -->
+    <g transform="translate(64 360)">
+      <rect width="248" height="104" rx="14" fill="#2F2639"/>
+      <text x="20" y="36" font-size="15" font-weight="700" fill="#F5EEF7">xiaomi-elish-firmware</text>
+      <text x="20" y="62" font-size="13" fill="#B9A3C9">NT36523 触摸固件与 hexagonfs 参考</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">github.com/lujianhua</text>
+    </g>
+    <g transform="translate(344 360)">
       <rect width="248" height="104" rx="14" fill="#2F2639"/>
       <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">Simple Icons</text>
       <text x="20" y="62" font-size="14" fill="#B9A3C9">Banner 中的 Arch Linux 标志</text>
-      <text x="20" y="84" font-size="13" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">CC0 · simpleicons.org</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">CC0 · simpleicons.org</text>
+    </g>
+    <g transform="translate(624 360)">
+      <rect width="248" height="104" rx="14" fill="#2F2639"/>
+      <text x="20" y="36" font-size="17" font-weight="700" fill="#F5EEF7">社区与测试者</text>
+      <text x="20" y="62" font-size="14" fill="#B9A3C9">实机反馈、Issue 与测试建议</text>
+      <text x="20" y="84" font-size="12" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">github.com/NekoMake</text>
     </g>
     <!-- contribute slot -->
-    <g transform="translate(904 236)">
+    <g transform="translate(904 360)">
       <rect width="248" height="104" rx="14" fill="#9C83AA"/>
       <text x="20" y="36" font-size="17" font-weight="700" fill="#241D2B">欢迎参与</text>
       <text x="20" y="62" font-size="14" fill="#3A2F44">Issue · PR · 实机测试反馈</text>
-      <text x="20" y="84" font-size="13" fill="#3A2F44" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">github.com/NekoMake</text>
+      <text x="20" y="84" font-size="12" fill="#3A2F44" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">github.com/NekoMake</text>
     </g>
   </g>
 </svg>

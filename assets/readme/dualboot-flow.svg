@@ -2,7 +2,7 @@
      width="1200" height="300" viewBox="0 0 1200 300"
      role="img" aria-labelledby="title desc">
   <title id="title">arch4elish 双系统安装流程</title>
-  <desc id="desc">四步流程：1 主机构建 root.img、esp.img、uefi.img 与模块 zip；2 fastboot 刷入 esp 与 linux，并在 Android 安装 Magisk/KernelSU 模块修补当前槽 boot；3 开机默认 Android，也可经 kShim 选择 UEFI、GRUB、Plymouth 与 GDM 进入 Denial 桌面；4 用模块按钮或 elish-next-boot 请求页在 Android 与 UEFI 之间切换。</desc>
+  <desc id="desc">四步流程：1 主机构建 root.img、esp.img、uefi.img 与模块 zip；2 fastboot 刷入 esp 与 linux，并在 Android 安装 Magisk/KernelSU 模块修补当前槽 boot；3 开机默认 Android，也可经 kShim 选择 UEFI、GRUB、Plymouth 与 GDM 进入 Denial 桌面；4 用模块按钮或 elish-next-boot 请求页在 Android 与 UEFI 之间切换，有效请求页跳过菜单直启目标，关机插电充电启动优先直进 Android。</desc>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">

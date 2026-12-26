@@ -2,14 +2,14 @@
      width="1200" height="560" viewBox="0 0 1200 560"
      role="img" aria-labelledby="title desc">
   <title id="title">arch4elish 硬件支持状态</title>
-  <desc id="desc">Xiaomi Pad 5 Pro 12.4 在 arch4elish 上的硬件状态：可用——触摸屏（CSOT/BOE）、120Hz、自动旋转、扬声器、WiFi、蓝牙、USB 网络、充电、PD 快充、充电控制面板、时钟恢复、FPC 指纹、双摄 RAW、开机画面、GDM、Denial；部分可用——Goodix 指纹待验收、GDM 指纹登录未测；不可用——震动马达未贴装、内置麦克风、相机 3A、睡眠挂起。</desc>
+  <desc id="desc">Xiaomi Pad 5 Pro 12.4 在 arch4elish 上的硬件状态：可用——触摸屏（CSOT/BOE）、120Hz、自动旋转、扬声器、WiFi、蓝牙、USB 网络、充电、PD 快充、充电控制面板、时钟恢复、FPC 指纹、双摄 RAW、开机画面、GDM、Denial、kShim + UEFI 双系统、充电启动直进 Android；部分可用——Goodix 指纹待验收、GDM 指纹登录未测；不可用——震动马达未贴装、内置麦克风、相机 3A、睡眠挂起。</desc>
 
   <!-- Background: deep plum (NekoMake palette), works on both GitHub themes -->
   <rect width="1200" height="560" rx="24" fill="#241D2B"/>
 
   <g id="heading" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
     <text x="64" y="66" font-size="30" font-weight="700" fill="#F5EEF7">硬件支持状态</text>
-    <text x="64" y="94" font-size="16" fill="#B9A3C9">Xiaomi Pad 5 Pro 12.4 · 内核 linux-sm8250 7.2.0-13 · B 槽实机验证（CSOT 屏 / FPC 指纹）</text>
+    <text x="64" y="94" font-size="16" fill="#B9A3C9">Xiaomi Pad 5 Pro 12.4 · 内核 linux-sm8250 7.3.8 · kShim + UEFI 实机验证（CSOT 屏 / FPC 指纹）</text>
 
     <!-- legend -->
     <g font-size="16" fill="#EDE4F2">
@@ -70,8 +70,8 @@
     <g id="boot" transform="translate(800 344)">
       <rect width="336" height="200" rx="16" fill="#2F2639"/>
       <text x="24" y="38" font-size="18" font-weight="700" fill="#B9A3C9">启动与桌面</text>
-      <circle cx="30" cy="74" r="6" fill="#86C59A"/><text x="48" y="80" font-size="18" fill="#F5EEF7">Plymouth 开机画面</text>
-      <circle cx="30" cy="110" r="6" fill="#86C59A"/><text x="48" y="116" font-size="18" fill="#F5EEF7">GDM 登录 → Denial 桌面</text>
+      <circle cx="30" cy="74" r="6" fill="#86C59A"/><text x="48" y="80" font-size="18" fill="#F5EEF7">kShim + UEFI 双系统 <tspan fill="#8E7C9B">请求页直启</tspan></text>
+      <circle cx="30" cy="110" r="6" fill="#86C59A"/><text x="48" y="116" font-size="18" fill="#F5EEF7">Plymouth → GDM → Denial</text>
       <circle cx="30" cy="146" r="6" fill="#86C59A"/><text x="48" y="152" font-size="18" fill="#F5EEF7">无 RTC 时钟恢复 + NTP</text>
       <circle cx="30" cy="178" r="6" fill="#E3B863"/><text x="48" y="184" font-size="18" fill="#F5EEF7">指纹登录 GDM <tspan fill="#8E7C9B">未测试</tspan></text>
     </g>

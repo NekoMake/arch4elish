@@ -618,8 +618,9 @@ iptables -I FORWARD 1 -o <usb-if> -m state --state RELATED,ESTABLISHED -j ACCEPT
 |---|---|---|
 | [kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) | 镜像/包构建框架（本仓 `kupferbootstrap/` 为带 download_file 重试加固的 fork） | kupfer 项目 |
 | [postmarketOS sm8250 内核 fork](https://gitlab.postmarketos.org/soc/qualcomm-sm8250/linux) | 内核 7.3.8 基线（叠加本仓库硬件/音频/充电补丁） | postmarketOS SOC |
-| [kShimC4elish](https://github.com/lgs3137/kShimC4elish) | kShim 启动菜单与 boot 重打包基础（本仓库使用 `NekoMake/kShimC4elish` fork，新增请求页与模块） | lgs3137 / tc1911 |
+| [kShimC4elish](https://github.com/lgs3137/kShimC4elish) | kShim 启动菜单与 boot 重打包基础（本仓库使用 [NekoMake/kShimC4elish](https://github.com/NekoMake/kShimC4elish) fork，新增请求页、NT36523 触摸与模块） | lgs3137 / tc1911 |
 | [xiaomi-elish-linux](https://github.com/lgs3137/xiaomi-elish-linux) | UEFI BootShim/FD（`boot-elish.img`）与 GRUB `BOOTAA64.EFI` | lgs3137 |
+| [xiaomi-elish-firmware](https://github.com/lujianhua/xiaomi-elish-firmware) | NT36523 触摸固件（`nt36523-csot.bin` / `nt36523-boe.bin`）与 hexagonfs 参考 | lujianhua |
 | Magma-71453 参考仓库 | `pmos-sm8250-fork.config` 内核配置起点与设备经验 | 社区 |
 | [Denial](https://denialwm.github.io)（denialwm/phonewave） | 手机桌面 shell（官方 aarch64 二进制仓库）；震动服务 hapticd 亦出自该组织 | Denial 团队 |
 | [qsee-supplicant](https://github.com/wrobelda/qsee-supplicant) | QSEE TEE TA 加载器/listener（wrobelda 的 Goodix 指纹栈组件，本机 FPC 变体复用） | wrobelda |
