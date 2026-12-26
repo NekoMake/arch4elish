@@ -1,3 +1,7 @@
+# === Local companion checkout (clone manually, see docs/build-and-flash.md) ===
+# Not a submodule: clone kShimC4elish here after cloning this repository.
+/kShimC4elish/
+
 # === Build artifacts & caches (rebuilt locally, never publish) ===
 artifacts/
 kbs-venv/

@@ -281,9 +281,11 @@ def find_repo_root() -> Optional[str]:
     return None
 
 
-def resolve_module_dir(
-    module_dir: Optional[str], repo_root: Optional[str]
-) -> str:
+def module_dir_candidates(
+    module_dir: Optional[str],
+    repo_root: Optional[str],
+    images_dir: Optional[str] = None,
+) -> list[str]:
     candidates: list[str] = []
     if module_dir:
         candidates.append(module_dir)
@@ -294,6 +296,17 @@ def resolve_module_dir(
     if kshim_root:
         candidates.append(os.path.join(kshim_root, "out", "module"))
     if repo_root:
+        # Preferred layout: kShimC4elish cloned inside this repository
+        # (ignored by git), so the Docker repo mount covers it as well.
+        candidates.append(
+            os.path.join(
+                repo_root,
+                "kShimC4elish",
+                "out",
+                "module",
+            )
+        )
+        # Legacy/compatible layout: sibling checkout next to this repository.
         candidates.append(
             os.path.join(
                 os.path.dirname(repo_root),
@@ -302,7 +315,20 @@ def resolve_module_dir(
                 "module",
             )
         )
-    candidates.append(os.path.join(config.get_path("images"), "module"))
+    if images_dir is None:
+        try:
+            images_dir = config.get_path("images")
+        except Exception:
+            images_dir = None
+    if images_dir:
+        candidates.append(os.path.join(images_dir, "module"))
+    return candidates
+
+
+def resolve_module_dir(
+    module_dir: Optional[str], repo_root: Optional[str]
+) -> str:
+    candidates = module_dir_candidates(module_dir, repo_root)
     for candidate in candidates:
         if not candidate or not os.path.isdir(candidate):
             continue
@@ -310,10 +336,14 @@ def resolve_module_dir(
             Path(candidate).glob("elish-uefi-boot-*.zip")
         ):
             return candidate
+    tried = "\n".join(f"  - {candidate}" for candidate in candidates)
     raise Exception(
-        "elish UEFI boot module zip not found. Run "
-        "`../kShimC4elish/scripts/build_module.sh` or pass `--module-dir`, "
-        "or set ELISH_MODULE_DIR."
+        "elish UEFI boot module zip not found. Tried:\n"
+        f"{tried}\n"
+        "Clone kShimC4elish inside this repository and build the module:\n"
+        "  git clone https://github.com/NekoMake/kShimC4elish.git kShimC4elish\n"
+        "  kShimC4elish/scripts/build_module.sh\n"
+        "or pass `--module-dir <dir>` / set ELISH_MODULE_DIR."
     )
 
 

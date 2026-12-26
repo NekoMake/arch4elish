@@ -8,6 +8,7 @@ from typing import Optional
 
 from kupferbootstrap.config.state import config
 from kupferbootstrap.exec.file import makedir
+from kupferbootstrap.image.uefi import module_dir_candidates
 
 from .wrapper import Wrapper, WRAPPER_PATHS
 
@@ -161,11 +162,9 @@ class DockerWrapper(Wrapper):
         repo_root = self._find_repo_root()
         if repo_root:
             volumes[repo_root] = "/arch4elish:ro"
-            kshim_root = os.environ.get("KSHIM_ROOT") or os.path.join(
-                os.path.dirname(repo_root), "kShimC4elish"
-            )
-            if os.path.isdir(kshim_root):
-                volumes[os.path.realpath(kshim_root)] = "/kShimC4elish:ro"
+        extra_env: list[str] = []
+        module_mounts, extra_env = self._module_mount_args(repo_root)
+        volumes.update(module_mounts)
         docker_cmd = (
             [
                 "docker",
@@ -179,6 +178,7 @@ class DockerWrapper(Wrapper):
                 # "--tty",  # disabled: no TTY in non-interactive build shell
                 "--privileged",
             ]
+            + extra_env
             + docker_volumes_args(volumes)
             + [tag]
         )
@@ -207,6 +207,60 @@ class DockerWrapper(Wrapper):
         if self.should_exit:
             exit(result.returncode)
         return result.returncode
+
+    @staticmethod
+    def _cli_module_dir(args: list[str]) -> Optional[str]:
+        for i, arg in enumerate(args):
+            if arg == "--module-dir" and i + 1 < len(args):
+                return args[i + 1]
+            if arg.startswith("--module-dir="):
+                return arg.split("=", 1)[1]
+        return None
+
+    def _module_mount_args(
+        self, repo_root: Optional[str]
+    ) -> tuple[dict[str, str], list[str]]:
+        module_dir = self._find_host_module_dir(repo_root)
+        if not module_dir:
+            return {}, []
+        real_module = os.path.realpath(module_dir)
+        in_repo = bool(
+            repo_root
+            and real_module
+            == os.path.realpath(
+                os.path.join(repo_root, "kShimC4elish", "out", "module")
+            )
+        )
+        try:
+            images_module = os.path.realpath(
+                os.path.join(config.get_path("images"), "module")
+            )
+        except Exception:
+            images_module = None
+        if in_repo or real_module == images_module:
+            return {}, []
+        return {real_module: "/elish-module:ro"}, [
+            "-e",
+            "ELISH_MODULE_DIR=/elish-module",
+        ]
+
+    def _find_host_module_dir(self, repo_root: Optional[str]) -> Optional[str]:
+        args = self.argv_override or sys.argv[1:]
+        cli_module_dir = self._cli_module_dir(args)
+        try:
+            images_dir = config.get_path("images")
+        except Exception:
+            images_dir = None
+        for candidate in module_dir_candidates(
+            cli_module_dir, repo_root, images_dir=images_dir
+        ):
+            if not candidate or not os.path.isdir(candidate):
+                continue
+            if any(
+                pathlib.Path(candidate).glob("elish-uefi-boot-*.zip")
+            ):
+                return candidate
+        return None
 
     def _find_repo_root(self) -> Optional[str]:
         candidates: list[str] = []
