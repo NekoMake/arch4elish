@@ -9,7 +9,6 @@
 - [x] **`usb-tethering` 启动失败修复（`0.1-7`）**：service 增加 `ExecStartPre=/usr/bin/modprobe libcomposite`，实机验证 `usb0 UP`、`unudhcpd` active、`systemctl --failed` 为 0。
 - [x] **`rootfsresize` 首启不扩容修复（`mkinitcpio-kupfer-hooks 0.2-4`）**：设备 initramfs 阶段无 RTC、时钟为 1970，`e2fsck` 因 `E2F_FLAG_TIME_INSANE` 不更新 `s_lastcheck`，导致 `s_lastcheck < s_mtime`，`resize2fs` 报 `Please run 'e2fsck -f ...' first.`。hook 增加 `/dev/kmsg` 日志、`e2fsck` 返回码门禁（`>=4` 跳过扩容），并在 `e2fsck -fy` 成功后用 `resize2fs -f`。实机重刷验证：`e2fsck rc=0`、`resize2fs rc=0`，根分区由 7.6G 扩到 76G（`Block count=20009984`），0 失败单元、0 Oops。
 - [x] **显示色彩与扬声器/充电用户态**：`rootfs/` 增加 `elish-display-color`/`elish-hdr`、polkit/udev 规则、ICC/LUT；补齐参考仓库的 modprobe、mic-format 与 UCM fallback 文件，未新增包名。
-- [ ] **待实机复测/收尾**：新镜像完整重刷后的指纹（录入未完成，仅 1 次 `enroll-stage-passed`）、相机、音频与充电全链路回归（本轮已覆盖启动/扩容/触摸屏/桌面）。
 - [ ] **充电管理重写**：后续自己重写充电管理并替换现有 `elish-charge-control`（后端/GTK 应用/D-Bus `org.elish.ChargeControl`），可考虑整合进 Denial 设置。
 - [ ] **屏幕色彩/显示调控重写**：后续自己重写并替换现有 `elish-display-color` / `elish-display-color-app` / `elish-hdr`，把原厂 ICC 预设、护眼、纸感、CABC、HDR 做成 Denial 设置里的内置屏幕配置文件；当前 Denial 设置仅支持文件选择器选 ICC 和 `~/.local/share/denial/luts` 的 Look 表。
 
