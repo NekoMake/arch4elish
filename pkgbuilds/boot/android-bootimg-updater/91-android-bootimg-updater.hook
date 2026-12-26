@@ -14,6 +14,6 @@ Target = etc/mkinitcpio-initsquared.conf
 Target = etc/kupfer/deviceinfo
 
 [Action]
-Description = Updating aboot.img...
+Description = Updating UEFI ESP kernel/DTB/grub.cfg...
 When = PostTransaction
 Exec = /usr/bin/update-bootimg

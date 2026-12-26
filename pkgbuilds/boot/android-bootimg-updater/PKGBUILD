@@ -1,23 +1,22 @@
 _mode=cross
 _nodeps=true
 pkgname=boot-android-bootimg-updater
-pkgver=0.4
-pkgrel=1
+pkgver=0.5
+pkgrel=2
 _arches=all
 arch=(
     aarch64
     x86_64
 )
 license=(MIT)
-depends=(mkbootimg-git)
 install=android-bootimg-updater.install
 source=(
     91-android-bootimg-updater.hook
     update-bootimg.sh
 )
 sha256sums=(
-    01419bd235d098402fa78bf8127d229d2f8e4fb6f09ce9bc76b5df9e35e52479
-    a12f60b2174d174c8ec691d9aff306a9d19f85fbb4e6cfe8198e2fb1fd407fe8
+    caf8d62ce7fa26d575f05df6dec9d43b5900e665d9011ab491b02dc1aee253a6
+    f7a6ab5bda364c0b7b8ee806dfe8ef5ff4c22c3da94a50e52745d7ade8a8c763
 )
 
 package() {

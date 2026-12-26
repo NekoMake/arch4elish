@@ -1,4 +1,10 @@
 #!/bin/bash
+# Keep the UEFI ESP (/boot) in sync with the installed Linux kernel package.
+#
+# On the device /boot is the FAT32 ESP (LABEL=ESP). During image builds /boot
+# is a plain directory inside root.img; the image builder copies these files
+# into esp.img afterwards. No boot/aboot.img or Android boot partition is
+# touched anymore.
 
 set -e
 
@@ -14,88 +20,147 @@ fi
 
 eval "$(cat /etc/kupfer/deviceinfo)"
 
-unset initramfs_file
-if [ -f "/boot/initramfs-initsquared.img" ]; then
-  initramfs_file="/boot/initramfs-initsquared.img"
-elif [ -f "/boot/initramfs-linux.img" ]; then
-  initramfs_file="/boot/initramfs-linux.img"
-elif [ -z "$1" ]; then
-  echo "/boot/initramfs-initsquared.img or /boot/initramfs-linux.img not found. initramfs location must be specified via argument."
+if [ -z "${deviceinfo_dtb:-}" ]; then
+  echo "deviceinfo_dtb is not set in /etc/kupfer/deviceinfo"
   exit 1
-else
-  initramfs_file="$1"
 fi
 
-dir=$(mktemp -d)
+dtb_base="$(basename "$deviceinfo_dtb")"
+case "$dtb_base" in
+  sm8250-xiaomi-elish-*)
+    dtb_name="elish-${dtb_base#sm8250-xiaomi-elish-}.dtb"
+    ;;
+  *)
+    dtb_name="elish.dtb"
+    ;;
+esac
 
-cat /boot/Image.gz "/boot/dtbs/$deviceinfo_dtb.dtb" >"$dir/Image.gz-dtb"
-
-echo "Generating new aboot.img with initramfs $initramfs_file"
-
-mkbootimg \
-  --kernel "$dir/Image.gz-dtb" \
-  --ramdisk "$initramfs_file" \
-  --base "$deviceinfo_flash_offset_base" \
-  --second_offset "$deviceinfo_flash_offset_second" \
-  --kernel_offset "$deviceinfo_flash_offset_kernel" \
-  --ramdisk_offset "$deviceinfo_flash_offset_ramdisk" \
-  --tags_offset "$deviceinfo_flash_offset_tags" \
-  --pagesize "$deviceinfo_flash_pagesize" \
-  --cmdline "kupfer earlymodules=${deviceinfo_modules_initfs// /,} console=tty0 $deviceinfo_kernel_cmdline" \
-  -o /boot/aboot.img
-
-qhypstub_offset="508KiB"
-qhypstub_size="4KiB"
-lk2nd_bootimg_offset="512KiB"
-
-flash_file="/boot/aboot.img"
-if [[ "$deviceinfo_lk2nd" == "true" ]]; then
-  echo "Generating new aboot.bin for lk2nd device"
-  flash_file="/boot/aboot.bin"
-  dd if=/dev/zero of="$flash_file" bs="$lk2nd_bootimg_offset" count=1
-  dd of="$flash_file" bs="$qhypstub_offset" count=1 conv=notrunc if=/boot/lk2nd.img
-  dd of="$flash_file" bs="$qhypstub_size" count=1 conv=notrunc seek="$qhypstub_offset" oflag=seek_bytes if=/boot/qhypstub.bin
-  dd of="$flash_file" conv=notrunc oflag=append if=/boot/aboot.img
+# Decompress /boot/Image.gz to /boot/Image for GRUB.
+if [ -f /boot/Image.gz ]; then
+  tmp_image="$(mktemp /boot/.Image.XXXXXX)"
+  gzip -dc /boot/Image.gz >"$tmp_image"
+  chmod 0644 "$tmp_image" 2>/dev/null || true
+  mv -f "$tmp_image" /boot/Image
+  echo "Updated /boot/Image from /boot/Image.gz"
 fi
 
-AB_SLOT_SUFFIX=$(grep -o 'androidboot\.slot_suffix=..' /proc/cmdline | cut -d "=" -f2)
-ABOOT_PART="/dev/disk/by-partlabel/boot${AB_SLOT_SUFFIX}"
+# Copy the variant DTB to a stable name referenced by grub.cfg.
+dtb_src="/boot/dtbs/${deviceinfo_dtb}.dtb"
+if [ -f "$dtb_src" ]; then
+  tmp_dtb="$(mktemp /boot/.dtb.XXXXXX)"
+  cp "$dtb_src" "$tmp_dtb"
+  chmod 0644 "$tmp_dtb" 2>/dev/null || true
+  mv -f "$tmp_dtb" "/boot/${dtb_name}"
+  echo "Updated /boot/${dtb_name} from ${dtb_src}"
+fi
 
-if [ -e "$ABOOT_PART" ]; then
-  echo "Running on the device"
+if [ ! -f /boot/Image ]; then
+  echo "Missing /boot/Image (and /boot/Image.gz); cannot prepare ESP"
+  exit 1
+fi
+if [ ! -f "/boot/${dtb_name}" ]; then
+  echo "Missing /boot/${dtb_name} (from ${dtb_src}); cannot prepare ESP"
+  exit 1
+fi
 
-  ABOOT_PART="$(readlink -f "$ABOOT_PART")"
+# Generate GRUB configuration for the selected panel/fingerprint DTB.
+mkdir -p /boot/EFI/BOOT
+cmdline="$(printf '%s' "${deviceinfo_kernel_cmdline:-}" | tr '\n' ' ')"
+tmp_grub="$(mktemp /boot/.grub.cfg.XXXXXX)"
+cat >"$tmp_grub" <<EOF
+insmod part_gpt
+insmod fat
+insmod ext2
+insmod regexp
+insmod search
+insmod search_fs_file
+insmod search_fs_uuid
+insmod chain
+insmod linux
+insmod fdt
+insmod echo
+insmod ls
+insmod sleep
+insmod reboot
+insmod halt
 
-  dd if="$ABOOT_PART" of=/tmp/aboot.bin
-  if [[ "$deviceinfo_lk2nd" == "true" ]]; then
-    dd if=/tmp/aboot.bin of=/tmp/aboot.img skip="$lk2nd_bootimg_offset" iflag=skip_bytes
-  else
-    cp /tmp/aboot.bin /tmp/aboot.img
-  fi
+set timeout=5
+set default=0
 
-  permanent=false
-  if [[ "$(file /tmp/aboot.img)" != "/tmp/aboot.img: data" ]]; then
-    cmdline=$(unpack_bootimg --boot_img /tmp/aboot.img --out "$dir" | grep -E "^command line args")
-    if [[ "$cmdline" == *"kupfer"* ]]; then
-      permanent=true
+if regexp --set=1:esp_dev '^(([^)]+))' "\$cmdpath"; then
+    set root="\$esp_dev"
+fi
+
+menuentry "Arch Linux (Denial)" {
+    if [ ! -e /Image ]; then
+        search --no-floppy --set=root --file /Image
     fi
-  fi
+    if [ -e /Image ]; then
+        linux /Image console=tty0 root=PARTLABEL=linux rw rootwait init=/sbin/init clk_ignore_unused pd_ignore_unused loglevel=3 quiet acpi=off $cmdline
+        devicetree /$dtb_name
+    else
+        echo "Linux not found! cmdpath=\$cmdpath root=\$root"
+        ls
+        sleep 10
+    fi
+}
 
-  if [[ "$permanent" == "true" ]]; then
-    echo "Running with permanent aboot.img"
-    echo "Flashing new aboot.img"
-    dd if="$flash_file" of="$ABOOT_PART"
-  elif [[ "$1" == "-f" ]]; then
-    echo "Flashing new aboot.img"
-    dd if="$flash_file" of="$ABOOT_PART"
+menuentry "Reboot" {
+    reboot
+}
+
+menuentry "Power Off" {
+    halt
+}
+EOF
+chmod 0644 "$tmp_grub" 2>/dev/null || true
+mv -f "$tmp_grub" /boot/EFI/BOOT/grub.cfg
+echo "Updated /boot/EFI/BOOT/grub.cfg (dtb=$dtb_name)"
+
+# GRUB standalone (lgs3137 BOOTAA64.EFI) embeds a fixed-size grub.cfg in its
+# tar memdisk and ignores the external grub.cfg. Patch the embedded copy too.
+if [ -f /boot/EFI/BOOT/BOOTAA64.EFI ] && command -v python3 >/dev/null 2>&1; then
+  tmp_efi="$(mktemp /boot/.BOOTAA64.EFI.XXXXXX)"
+  if python3 - /boot/EFI/BOOT/grub.cfg /boot/EFI/BOOT/BOOTAA64.EFI "$tmp_efi" <<'PY'
+import sys
+
+cfg_path, efi_path, out_path = sys.argv[1:4]
+data = bytearray(open(efi_path, "rb").read())
+cfg = open(cfg_path, "rb").read()
+name = b"boot/grub/grub.cfg\x00"
+start = 0
+header = -1
+size = 0
+while True:
+    idx = data.find(name, start)
+    if idx < 0:
+        break
+    if data[idx + 257 : idx + 262] == b"ustar":
+        raw = bytes(data[idx + 124 : idx + 136]).rstrip(b"\x00 ")
+        try:
+            size = int(raw, 8)
+        except ValueError:
+            size = -1
+        if size >= 0:
+            header = idx
+            break
+    start = idx + 1
+if header < 0:
+    raise SystemExit("embedded grub.cfg tar entry not found")
+if len(cfg) > size:
+    raise SystemExit(f"grub.cfg too large: {len(cfg)} > {size}")
+data[header + 512 : header + 512 + size] = cfg + b"\n" * (size - len(cfg))
+open(out_path, "wb").write(data)
+PY
+  then
+    chmod 0644 "$tmp_efi" 2>/dev/null || true
+    mv -f "$tmp_efi" /boot/EFI/BOOT/BOOTAA64.EFI
+    echo "Patched embedded grub.cfg in /boot/EFI/BOOT/BOOTAA64.EFI"
   else
-    echo "Running with temporary aboot.img"
-    echo "Skip flashing new aboot.img"
+    rm -f "$tmp_efi"
+    echo "Warning: failed to patch embedded grub.cfg in BOOTAA64.EFI" >&2
   fi
-else
-  echo "Not running on the device"
-  echo "Skip flashing new aboot.img"
 fi
 
-rm -rf "$dir" /tmp/aboot.bin /tmp/aboot.img
-
+# Remove artifacts from the legacy A/B ext2 boot partition workflow.
+rm -f /boot/aboot.img /boot/aboot.bin

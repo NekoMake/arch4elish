@@ -9,7 +9,7 @@ pkgname=(
     device-sm8250-xiaomi-elish-csot-fpc
 )
 pkgver=0.1
-pkgrel=6
+pkgrel=7
 _arches=specific
 arch=(aarch64)
 license=(MIT)
@@ -22,7 +22,7 @@ source=(
     60-goodix-qsee.rules
     61-fpc-qsee.rules
 )
-sha256sums=('c4dd9f042dba426bab3dc81779c12e7a629267a3cd1e8ee450536fecce1f3895'
+sha256sums=('ff53be4abcc377fbbe6b65a101920491d0e93636bf84dc25c3e124b265d79f79'
             'cfadcb7bf6ca2af12962b9118ccbac3396bb17266a44c12d580d30a51a401b27'
             '20ad52960dd0741a7417d8b545693b44a610474f99c6a2f9bab9e242b0c250d4'
             'dc9a10647b7a5d0bde1da93fb78e53f1a33cade7377240dde97ce00e36f0dbc9'
@@ -56,6 +56,9 @@ package_device() {
     done
     cp "$srcdir"/deviceinfo "$srcdir"/deviceinfo_
     filter_deviceinfo "$variant" "$srcdir"/deviceinfo_
+    # Booting is handled by kShim + UEFI on the ESP; never rewrite boot slots
+    # from a kernel package hook anymore.
+    sed -i '/^deviceinfo_flash_kernel_on_update=/d' "$srcdir"/deviceinfo_
     if [[ "$sensor" == fpc ]]; then
         # Explicit hardware choice, independent of the display-panel variant.
         sed -i '/^deviceinfo_dtb=/d' "$srcdir"/deviceinfo_
