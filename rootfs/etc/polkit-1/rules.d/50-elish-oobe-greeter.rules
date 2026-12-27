@@ -1,0 +1,8 @@
+// greeter runs denial-oobe on the system bus before any desktop session or
+// polkit agent exists; allow it to manage NetworkManager for the Wi-Fi step.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "greeter" &&
+        action.id.indexOf("org.freedesktop.NetworkManager.") === 0) {
+        return polkit.Result.YES;
+    }
+});

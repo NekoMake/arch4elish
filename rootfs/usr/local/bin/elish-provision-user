@@ -1,0 +1,86 @@
+#!/bin/sh
+# Deploy elish dotfiles and Denial defaults into the given user's home.
+#
+# Runs as root from elish-firstboot.service, or as the newly created user from
+# elish-oobe-finish (where the requested user must be the current user).
+set -u
+
+target="${1:-}"
+[ -n "$target" ] || exit 0
+
+passwd_entry="$(getent passwd "$target" 2>/dev/null || true)"
+[ -n "$passwd_entry" ] || exit 0
+
+home="$(printf '%s\n' "$passwd_entry" | cut -d: -f6)"
+[ -n "$home" ] && [ -d "$home" ] || exit 0
+
+uid="$(id -u)"
+if [ "$uid" = 0 ]; then
+    owner="$target"
+    group="$(id -gn "$target" 2>/dev/null || echo users)"
+    # fish as login shell for the provisioned user.
+    if command -v fish >/dev/null 2>&1; then
+        usermod -s /usr/bin/fish "$target" 2>/dev/null || true
+    fi
+else
+    if [ "$(id -un)" != "$target" ]; then
+        echo "elish-provision-user: refusing to provision $target as $(id -un)" >&2
+        exit 1
+    fi
+    owner=""
+    group=""
+fi
+
+SRC=/usr/share/elish/dotfiles
+CFG="$home/.config"
+
+if [ "$uid" = 0 ]; then
+    install -d -o "$owner" -g "$group" -m 0755 \
+        "$CFG" "$CFG/kitty" "$CFG/fish" "$CFG/fish/functions"
+    install -d -o "$owner" -g "$group" -m 0700 "$CFG/denial"
+else
+    install -d -m 0755 \
+        "$CFG" "$CFG/kitty" "$CFG/fish" "$CFG/fish/functions"
+    install -d -m 0700 "$CFG/denial"
+fi
+
+deploy() {
+    src="$1"; dst="$2"; always="${3:-0}"
+    [ -f "$src" ] || return 0
+    if [ "$always" = 1 ] || [ ! -e "$dst" ]; then
+        if [ "$uid" = 0 ]; then
+            install -o "$owner" -g "$group" -m 0644 "$src" "$dst"
+        else
+            install -m 0644 "$src" "$dst"
+        fi
+    fi
+}
+
+# Seed Denial's settings.json once with safe defaults (powerButtonAction=
+# blankDisplays, rotationLock, 24h clock, ...). Never overwrite user changes.
+if [ -f /usr/share/kupfer-firstboot/denial-settings.json ] && \
+   [ ! -e "$CFG/denial/settings.json" ]; then
+    if [ "$uid" = 0 ]; then
+        install -o "$owner" -g "$group" -m 0600 \
+            /usr/share/kupfer-firstboot/denial-settings.json \
+            "$CFG/denial/settings.json"
+    else
+        install -m 0600 \
+            /usr/share/kupfer-firstboot/denial-settings.json \
+            "$CFG/denial/settings.json"
+    fi
+fi
+
+deploy "$SRC/kitty/kitty.conf"       "$CFG/kitty/kitty.conf"
+deploy "$SRC/kitty/dank-tabs.conf"   "$CFG/kitty/dank-tabs.conf"
+deploy "$SRC/kitty/dank-theme.conf"  "$CFG/kitty/dank-theme.conf"
+deploy "$SRC/fish/config.fish"       "$CFG/fish/config.fish"
+deploy "$SRC/fish/functions/apt.fish" "$CFG/fish/functions/apt.fish"
+deploy "$SRC/starship.toml"          "$CFG/starship.toml" 1
+deploy "$SRC/mimeapps.list"          "$CFG/mimeapps.list" 1
+
+# Ensure the whole config tree (including pre-existing dirs created by older
+# images/tmpfiles) belongs to the desktop user.
+if [ "$uid" = 0 ]; then
+    chown -R "$owner:$group" "$CFG" 2>/dev/null || true
+fi

@@ -1,48 +1,16 @@
 #!/bin/sh
-# First-boot provisioning: default shell, dotfiles, and home ownership.
+# First-boot provisioning: shell, dotfiles, and home ownership for the first
+# regular user. On a denial-oobe image there is no user yet before OOBE runs,
+# so this is a no-op until OOBE has created the account.
 set -u
 
-# fish as login shell for user
-if command -v fish >/dev/null 2>&1; then
-    usermod -s /usr/bin/fish user 2>/dev/null || true
-fi
+target="$(
+    awk -F: '($3 >= 1000 && $3 < 60000) && $1 != "nobody" { print $1; exit }' \
+        /etc/passwd
+)"
+[ -n "$target" ] || exit 0
 
-# Deploy elish terminal dotfiles with correct ownership. Copy only when
-# missing (or for always-managed files), so user edits survive reboots.
-SRC=/usr/share/elish/dotfiles
-CFG=/home/user/.config
-install -d -o user -g users -m 0755 \
-    "$CFG" "$CFG/kitty" "$CFG/fish" "$CFG/fish/functions"
-
-deploy() {
-    src="$1"; dst="$2"; always="${3:-0}"
-    [ -f "$src" ] || return 0
-    if [ "$always" = 1 ] || [ ! -e "$dst" ]; then
-        install -o user -g users -m 0644 "$src" "$dst"
-    fi
-}
-
-# Seed Denial's settings.json once with safe defaults (powerButtonAction=
-# blankDisplays, rotationLock, 24h clock, ...). Never overwrite user changes.
-install -d -o user -g users -m 0700 "$CFG/denial"
-if [ -f /usr/share/kupfer-firstboot/denial-settings.json ] && \
-   [ ! -e "$CFG/denial/settings.json" ]; then
-    install -o user -g users -m 0600 \
-        /usr/share/kupfer-firstboot/denial-settings.json \
-        "$CFG/denial/settings.json"
-fi
-
-deploy "$SRC/kitty/kitty.conf"       "$CFG/kitty/kitty.conf"
-deploy "$SRC/kitty/dank-tabs.conf"   "$CFG/kitty/dank-tabs.conf"
-deploy "$SRC/kitty/dank-theme.conf"  "$CFG/kitty/dank-theme.conf"
-deploy "$SRC/fish/config.fish"       "$CFG/fish/config.fish"
-deploy "$SRC/fish/functions/apt.fish" "$CFG/fish/functions/apt.fish"
-deploy "$SRC/starship.toml"          "$CFG/starship.toml" 1
-deploy "$SRC/mimeapps.list"          "$CFG/mimeapps.list" 1
-
-# Ensure the whole config tree (including pre-existing dirs created by older
-# images/tmpfiles) belongs to the desktop user.
-chown -R user:users "$CFG" 2>/dev/null || true
+/usr/local/bin/elish-provision-user "$target" || true
 
 mkdir -p /var/lib/elish-firstboot-done
 touch /var/lib/elish-firstboot-done

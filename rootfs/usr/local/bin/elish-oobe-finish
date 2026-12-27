@@ -1,0 +1,9 @@
+#!/bin/sh
+# greetd finish.command for denial-oobe. Runs as the newly created user;
+# provision the dotfiles and Denial defaults, then exit so greetd hands the
+# display back to GDM instead of starting the desktop session directly.
+set -u
+
+user="$(id -un)"
+/usr/local/bin/elish-provision-user "$user" || true
+exit 0

@@ -1,0 +1,72 @@
+#!/bin/sh
+# One-time cleanup after denial-oobe has created the first user.
+# Run as root by elish-display-manager when GDM takes over: remove the
+# OOBE-only packages/config and hand display back to GDM. Idempotent and
+# non-fatal so a cleanup failure never blocks login.
+set -u
+
+have_oobe=0
+for pkg in elish-oobe denial-oobe greetd sway; do
+    if pacman -Qq "$pkg" >/dev/null 2>&1; then
+        have_oobe=1
+        break
+    fi
+done
+if [ "$have_oobe" = 0 ] &&
+   ! id greeter >/dev/null 2>&1 &&
+   [ ! -e /etc/denial-oobe ] &&
+   [ ! -e /etc/greetd ] &&
+   [ ! -e /usr/local/bin/elish-greeter-session ]; then
+    exit 0
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl stop denial-oobe-service.service >/dev/null 2>&1 || true
+fi
+
+# Remove OOBE-only configuration and helper scripts before package removal so
+# package hooks (sysusers/tmpfiles) cannot recreate the greeter setup.
+rm -rf /etc/denial-oobe /etc/greetd
+rm -f /etc/sway/oobe.conf
+rmdir /etc/sway 2>/dev/null || true
+rm -f /etc/polkit-1/rules.d/50-elish-oobe-greeter.rules
+rm -f /etc/sysusers.d/zz-elish-greeter.conf
+rm -f /etc/tmpfiles.d/elish-greeter.conf
+rm -f /usr/local/bin/elish-greeter-session \
+      /usr/local/bin/elish-oobe-client \
+      /usr/local/bin/elish-oobe-finish
+
+# Remove the OOBE stack. Remove each package separately so a package that
+# another package still depends on cannot block removal of the rest.
+for pkg in elish-oobe denial-oobe greetd sway; do
+    pacman -Qq "$pkg" >/dev/null 2>&1 || continue
+    pacman -Rns --noconfirm "$pkg" || true
+done
+
+# The greeter user can only be deleted once its last session is gone: greetd
+# restarts a session right after the OOBE creates the user, so this has to run
+# after the package removal and must terminate that session first.
+drop_greeter_user() {
+    if command -v loginctl >/dev/null 2>&1; then
+        loginctl terminate-user greeter >/dev/null 2>&1 || true
+    fi
+    pkill -u greeter >/dev/null 2>&1 || true
+    sleep 1
+    if id greeter >/dev/null 2>&1; then
+        userdel greeter >/dev/null 2>&1 || true
+    fi
+    if getent group greeter >/dev/null 2>&1; then
+        groupdel greeter >/dev/null 2>&1 || true
+    fi
+    rm -rf /home/greeter /var/lib/greeter
+}
+drop_greeter_user
+
+# Fallback in case sway could not be removed (or was reinstalled later).
+rm -f /usr/share/wayland-sessions/sway.desktop
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+exit 0

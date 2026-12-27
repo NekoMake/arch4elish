@@ -1,0 +1,7 @@
+#!/bin/sh
+# Run denial-oobe inside sway; exit sway if the wizard crashes or quits so
+# greetd can restart the greeter instead of leaving a blank screen.
+/usr/bin/denial-oobe
+status=$?
+/usr/bin/swaymsg exit >/dev/null 2>&1 || true
+exit "$status"

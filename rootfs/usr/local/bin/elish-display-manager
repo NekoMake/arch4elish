@@ -1,0 +1,23 @@
+#!/bin/sh
+# display-manager.service wrapper for the OOBE test image.
+# Run the first-boot OOBE through greetd until a regular user exists, then
+# retire the OOBE stack and hand over to GDM for normal login (including
+# fingerprint).
+set -u
+
+has_normal_user() {
+    awk -F: '($3 >= 1000 && $3 < 60000) && $1 != "nobody" { found = 1; exit }
+             END { exit !found }' /etc/passwd
+}
+
+if has_normal_user || [ ! -x /usr/bin/greetd ]; then
+    /usr/local/bin/elish-oobe-cleanup || true
+    exec /usr/bin/gdm
+fi
+
+# GDM normally dismisses the boot splash itself; greetd does not.
+if [ -x /usr/bin/plymouth ]; then
+    /usr/bin/plymouth quit >/dev/null 2>&1 || true
+fi
+
+exec /usr/bin/greetd

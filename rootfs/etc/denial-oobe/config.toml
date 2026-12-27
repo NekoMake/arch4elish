@@ -1,0 +1,23 @@
+# Denial first-start wizard configuration.
+schema_version = 1
+
+[steps]
+welcome = true
+language = true
+wifi = true
+# Package upgrades are intentionally skipped during OOBE: the wizard runs in a
+# minimal Sway session without a network package cache, and upgrading the whole
+# system mid-boot is slow and riskier than letting the user run pacman -Syu
+# after the first login.
+updates = false
+account = true
+
+[account]
+shell = "/usr/bin/fish"
+groups = ["wheel", "video", "input", "audio"]
+
+[keyboard]
+show_osk = "auto"
+
+[finish]
+command = "/usr/local/bin/elish-oobe-finish"
