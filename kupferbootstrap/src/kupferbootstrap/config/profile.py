@@ -14,6 +14,7 @@ PROFILE_DEFAULTS_DICT: dict[str, str | int | None | list[str]] = {
     "hostname": "kupfer",
     "username": "kupfer",
     "password": None,
+    "skip_create_user": False,
     "size_extra_mb": "0",
 }
 PROFILE_DEFAULTS = Profile.fromDict(PROFILE_DEFAULTS_DICT)

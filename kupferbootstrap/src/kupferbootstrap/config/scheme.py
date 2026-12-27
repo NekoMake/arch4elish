@@ -16,6 +16,7 @@ class SparseProfile(DictScheme):
     hostname: Optional[str]
     username: Optional[str]
     password: Optional[str]
+    skip_create_user: Optional[bool]
     size_extra_mb: Optional[Union[str, int]]
 
     def __repr__(self):
@@ -31,6 +32,7 @@ class Profile(SparseProfile):
     hostname: str
     username: str
     password: Optional[str]
+    skip_create_user: bool
     size_extra_mb: Union[str, int]
 
 

@@ -34,8 +34,11 @@ def kupferbootstrap_su(
         chown(home, username, recursive=False)
     logging.debug(f"wrapper_su_helper: running {cmd} as {repr(username)}")
     env_inject = ["env", f"PATH={os.environ['PATH']}"]
-    if WRAPPER_ENV_VAR in os.environ:
-        env_inject.append(f"{WRAPPER_ENV_VAR}={os.environ[WRAPPER_ENV_VAR]}")
+    # Keep variables that configure mounted resources across sudo/su, which
+    # otherwise reset the environment (e.g. the ELISH_MODULE_DIR mount path).
+    for env_var in (WRAPPER_ENV_VAR, "ELISH_MODULE_DIR"):
+        if env_var in os.environ:
+            env_inject.append(f"{env_var}={os.environ[env_var]}")
     su_cmd = [
         "sudo",
         *env_inject,

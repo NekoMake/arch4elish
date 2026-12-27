@@ -305,17 +305,20 @@ def install_rootfs(
     chroot.mount_pacman_cache()
     chroot.initialize()
     chroot.activate()
-    chroot.create_user(
-        user=user,
-        password=profile["password"],
-    )
+    if profile["skip_create_user"]:
+        logging.info("Skipping runtime user creation (skip_create_user=true)")
+    else:
+        chroot.create_user(
+            user=user,
+            password=profile["password"],
+        )
+        copy_ssh_keys(
+            chroot,
+            user=user,
+            allow_fail=True,
+        )
     chroot.add_sudo_config(
         config_name="wheel", privilegee="%wheel", password_required=True
-    )
-    copy_ssh_keys(
-        chroot,
-        user=user,
-        allow_fail=True,
     )
     files = {
         "etc/pacman.conf": get_base_distro(arch).get_pacman_conf(
