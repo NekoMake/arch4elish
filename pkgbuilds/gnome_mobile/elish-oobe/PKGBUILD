@@ -1,0 +1,18 @@
+# Maintainer: local arch4elish packaging
+# Meta package for the first-boot OOBE stack on elish. It is included via
+# profiles.default.pkgs_include (not flavour-denial, so the packages can be
+# removed after OOBE without breaking the desktop flavour).
+_mode=cross
+_nodeps=true
+pkgname=elish-oobe
+pkgdesc="First-boot OOBE stack for elish (denial-oobe + greetd + sway)"
+pkgver=1.0
+pkgrel=1
+_arches=specific
+arch=('aarch64')
+license=('GPL-3.0-or-later')
+depends=(
+    denial-oobe
+    greetd
+    sway
+)
