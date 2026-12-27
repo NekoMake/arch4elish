@@ -555,7 +555,7 @@ fastboot reboot
 
 双系统通过合体 boot 内的请求页选择下次启动目标，**不切换 A/B 活动槽**。kShim 在 manifest 中预留 2 × 4 KiB 请求页（magic `ELISHREQ` + version + target + generation + flags + CRC32），读取两页并取最高有效 generation；某一页损坏时回退到另一页。Android 与 Linux 都只写其中一页（4 KiB），不重写整个 boot 分区。
 
-优先级：**有效请求页 > 开机菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项**（首次安装默认 Android）。有效请求页（`android` 或 `uefi`）会**跳过开机菜单**直接启动对应目标；请求写入 `auto` 表示不覆盖默认项，此时才显示菜单。充电启动优先于请求页，跳过菜单直接启动 Android 基镜像以显示 Android 自带充电页面。
+优先级：**有效请求页 > 开机菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项**（首次安装默认 Android）。有效请求页（`android` 或 `uefi`）会**跳过开机菜单**直接启动对应目标；请求写入 `auto` 表示不覆盖默认项，此时才显示菜单。充电启动优先于请求页，跳过菜单直接启动 Android 基镜像以显示 Android 自带充电页面。检测到 recovery 启动时，Recovery 同样优先于请求页、SDAM 路线和菜单：kShim 直接交还原厂内核入口，由 boot ramdisk 依 misc BCB 进入 recovery（本机为 TWRP）。判据为 `/chosen/bootargs` 中的 `bootmonitor.bootmode=recovery` / `androidboot.mode=recovery` / `androidboot.force_normal_boot=0`，以及 elish 实测规则：存在 `androidboot.slot_suffix=` 但没有 `androidboot.force_normal_boot=1`。请求页不会被消费，下次普通启动仍按已保存目标执行。
 
 Android 侧：
 

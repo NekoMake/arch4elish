@@ -2,6 +2,13 @@
 
 > 更新: 2026-12-26。设备已迁移到 **kShim + UEFI 双系统**（Android 活动槽 A 合体 boot，Linux 内核 `7.3.8-NekoMake-ysarch-20261226`，Denial + GDM 51.2）；当前默认通过请求页在 Android 与 UEFI/Linux 间切换。旧 B 槽 `aboot.img` 方案已被替换。
 
+## 2026-12-27 恢复模式直通（已实机验证）
+
+- [x] **修复合体 boot 进入 Recovery 被拦在 kShim 菜单**：实测 elish 的 ABL 不提供任何 recovery bootmode 标记（recovery 与普通启动的 `/chosen/bootargs`、`pureason` 完全相同，只有 misc BCB 不同），recovery 请求只写在 misc BCB，kShim 无块设备驱动读不到。可用信号是 `androidboot.force_normal_boot=1` 只在普通 Android 启动时出现。kShim 现在识别到 recovery 启动后忽略请求页、SDAM 保存路线和菜单，直接交还原厂内核入口，由 boot ramdisk 依 BCB 进入 recovery；同时兼容 `bootmonitor.bootmode=recovery`、`androidboot.mode=recovery`、`androidboot.force_normal_boot=0` 这些显式写法，充电逻辑未改。
+- 实机验证（CSOT+FPC，Android 13 / MIUI 14 `RKQ1.211001.001`，TWRP，内核不变）：`adb reboot recovery` 跳过菜单直接进 TWRP（`chosen/kshim,diag` 为 `gui=-1`，修复前为 `gui=0` 先显示 5 秒菜单）；保存 `uefi` 请求页（generation 1）后 `reboot recovery` 仍进 TWRP，请求页 `request_valid=yes/request_target=uefi` 未被消费，随后普通启动按请求页进入 Linux。
+- 产物：4 MiB runtime SHA256 `82743138f93b3a867591acbdc008f0c7949c42976b45ec39979d9ba06c536f29`；模块 zip `elish-uefi-boot-{magisk,ksu}-v1.0.0.zip` SHA256 `71371444de15fd9e68501f10a20384da2fb037f486886345d7ef7bcdb3364950`（Magisk 版已实机安装验证）。
+- 未验证项：冷启动插充电器的充电路径、KernelSU 版本模块、BOE/Goodix 变体。
+
 ## 2026-12-26 收尾（kShim + UEFI 双系统迁移与实机验证）
 
 - [x] **启动链迁移到 kShim + UEFI**：合体 Android 活动槽 boot（原厂 Android kernel/ramdisk + kShim 选择器 + UEFI BootShim/FD）→ kShim FreeExec → UEFI → GRUB `BOOTAA64.EFI`（内嵌 `grub.cfg`）→ FAT32 ESP 中的 `Image` / `elish-<variant>.dtb` / `initramfs-linux.img` → `linux` 分区 rootfs（`LABEL=kupfer_root`）。UEFI 素材固定自 `lgs3137/xiaomi-elish-linux` commit `84a638e0b5a347f4a8eff34820e2f1871f7f3412`（`boot-elish.img` SHA256 `cea42343d841527272d913356fe6ba709a9df591e2741e49faf5f044f0dfef1c`，`BOOTAA64.EFI` `1a528994733e1fe64ea09519c3e8f7b4c07288a773e98c04d95d523a30b0f5f4`）；ESP 使用 FAT32 + 4096 B 逻辑扇区（默认 320 MiB，设备 476 MiB，下限 260 MiB）。
