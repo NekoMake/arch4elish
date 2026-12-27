@@ -55,7 +55,7 @@
 
 ### 3. 开机登录
 
-默认进入 Android；在模块操作按钮 / KernelSU WebUI / Linux 侧 `elish-next-boot` 设置有效请求页（`uefi` 或 `android`）后，下次开机会跳过菜单直接进入对应系统；请求 `auto` 时回到 5 秒菜单，可用触摸点击或音量键选择 UEFI 进入 Arch Linux。系统由 GDM 进入登录界面，输入用户密码即可进入 Denial 桌面。首次开机默认 shell 为 fish，终端为 kitty。
+默认进入 Android；在模块操作按钮 / KernelSU WebUI / Linux 侧 `elish-next-boot` 设置有效请求页（`uefi` 或 `android`）后，下次开机会跳过菜单直接进入对应系统；请求 `auto` 时回到 5 秒菜单，可用触摸点击或音量键选择 UEFI 进入 Arch Linux。首次进入 Linux 会先运行 `denial-oobe` 首次启动向导创建普通用户，完成后卸载 OOBE 组件并交给 GDM 登录界面，输入刚创建的用户密码即可进入 Denial 桌面。新用户默认 shell 为 fish，终端为 kitty；OOBE 完成后 GDM 会话列表只保留 Denial（及 GNOME）。
 
 ## 日常使用
 
@@ -104,7 +104,7 @@ sudo elish-next-boot request uefi --reboot   # 写入后重启
 
 <img src="assets/readme/credits.svg" width="100%" alt="致谢：kupferbootstrap、postmarketOS sm8250 内核、Denial、Arch Linux ARM、qsee-supplicant、Magma-71453 参考仓库、kShimC4elish、xiaomi-elish-linux、xiaomi-elish-firmware、lgs3137、lujianhua、Simple Icons；并欢迎通过 Issue、PR 和实机测试反馈参与">
 
-本项目站在以下工作的基础上：[kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建框架、[postmarketOS sm8250 内核](https://gitlab.postmarketos.org/soc/qualcomm-sm8250/linux)、[Denial](https://denialwm.github.io) 桌面、Arch Linux ARM 用户态包、[qsee-supplicant](https://github.com/wrobelda/qsee-supplicant)、[kShimC4elish](https://github.com/lgs3137/kShimC4elish)（本仓库使用 [NekoMake/kShimC4elish](https://github.com/NekoMake/kShimC4elish) fork）与 [xiaomi-elish-linux](https://github.com/lgs3137/xiaomi-elish-linux) 的 UEFI 启动方案、[lujianhua/xiaomi-elish-firmware](https://github.com/lujianhua/xiaomi-elish-firmware) 的触摸固件与 hexagonfs 参考，以及 [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm) 的设备经验。完整列表见 [docs/build-and-flash.md › 致谢与上游依赖](docs/build-and-flash.md#致谢与上游依赖)。
+本项目站在以下工作的基础上：[kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建框架、[postmarketOS sm8250 内核](https://gitlab.postmarketos.org/soc/qualcomm-sm8250/linux)、[Denial](https://denialwm.github.io) 桌面、Arch Linux ARM 用户态包、[qsee-supplicant](https://github.com/wrobelda/qsee-supplicant)、[kShimC4elish](https://github.com/lgs3137/kShimC4elish)（本仓库使用 [NekoMake/kShimC4elish](https://github.com/NekoMake/kShimC4elish) fork）与 [xiaomi-elish-linux](https://github.com/lgs3137/xiaomi-elish-linux) 的 UEFI 启动方案、[lujianhua/xiaomi-elish-firmware](https://github.com/lujianhua/xiaomi-elish-firmware) 的触摸固件与 hexagonfs 参考，以及 [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm) 的 7.3.8 内核与设备经验（本仓库在其基础上做设备补丁与打包）。完整列表见 [docs/build-and-flash.md › 致谢与上游依赖](docs/build-and-flash.md#致谢与上游依赖)。
 
 ## 欢迎参与
 

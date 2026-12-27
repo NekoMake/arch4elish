@@ -10,6 +10,36 @@ greeter 会话 gnome-shell；登录后启动 `denial-session`（denial.desktop�
 
 相关踩坑（cage / libseat / mobile 包 ABI / 旋转 / Vulkan）见 [troubleshooting.md](troubleshooting.md)。
 
+### 首启 OOBE（`denial-oobe`）
+
+镜像不再预创建 `user` 账号（`skip_create_user = true`）；`display-manager.service` 由
+`/usr/local/bin/elish-display-manager` 包装：检测不到普通用户时启动 `greetd`，由
+`elish-greeter-session` 在 `sway -c /etc/sway/oobe.conf` 里运行 `/usr/bin/denial-oobe`。
+OOBE 通过 root D-Bus 服务 `org.denialwm.Oobe1`（`denial-oobe-service`）创建首个用户、
+设置 locale/时区并配置 Wi-Fi；`[finish] command` 指向 `/usr/local/bin/elish-oobe-finish`，
+后者调用 `/usr/local/bin/elish-provision-user` 部署 dotfiles 与 Denial 默认设置后退出，
+不直接启动桌面会话。
+
+创建普通用户后，`elish-display-manager` 在交给 GDM 前调用
+`/usr/local/bin/elish-oobe-cleanup`：卸载 `elish-oobe`、`denial-oobe`、`greetd`、`sway`，
+删除 `greeter` 用户/家目录、`/etc/greetd`、`/etc/denial-oobe`、`/etc/sway/oobe.conf`、
+OOBE 专用 polkit/sysusers/tmpfiles 与 helper 脚本，然后 `exec /usr/bin/gdm`。
+GDM 会话列表不再出现 Sway；`/etc/tmpfiles.d/elish-wayland-sessions.conf` 额外保留
+`sway.desktop` 隐藏兜底（即使卸载失败也不会在 GDM 中显示）。OOBE 栈由
+`pkgbuilds/gnome_mobile/elish-oobe` 元包承载，不列入 `flavour-denial` 依赖；
+`denial-oobe` 是本项目自有的首启向导（源码在作者个人仓库
+[minecraft1024a/denial-apps-gpui](https://github.com/minecraft1024a/denial-apps-gpui)），
+由 `pkgbuilds/gnome_mobile/denial-oobe` 从固定提交
+`506a3c5923e0ef3b9b7ffbe2e61c9b4a811fb58e` 源码构建，不提交预编译二进制。
+当前 `/etc/denial-oobe/config.toml` 保持 `steps.updates = false`（暂不启用更新步骤）。
+
+**已知限制**：OOBE 仍在快速迭代（账号名/显示名说明、密码明文切换等 UI 才刚补齐），
+偶有界面卡顿或首帧前触摸短时无响应；账号密码等关键步骤偶发需要重试，属已知不稳定项。
+`sway` 启动时会报 `failed to execute 'swaybg'`（镜像未装 `swaybg`），非致命。
+
+桌面用户相关 polkit 规则（传感器、colord、指纹）已改为匹配 `wheel` 组，不再写死
+`user` 用户名。
+
 ## 终端栈（kitty + fish，2026-12-12 = 本机同款）
 
 - kitty 0.51.1 / fish 4.9.3（**默认 shell**，`elish-firstboot.service` 首启 usermod）/ starship / zoxide / eza / bat

@@ -1,6 +1,6 @@
 # TODO — arch4elish
 
-> 更新: 2026-12-26。设备已迁移到 **kShim + UEFI 双系统**（Android 活动槽 A 合体 boot，Linux 内核 `7.3.8-NekoMake-ysarch-20261226`，Denial + GDM 51.2）；当前默认通过请求页在 Android 与 UEFI/Linux 间切换。旧 B 槽 `aboot.img` 方案已被替换。
+> 更新: 2026-12-27（发布 v2026.12.27）。设备已迁移到 **kShim + UEFI 双系统**（Android 活动槽 A 合体 boot，Linux 内核 `7.3.8-NekoMake-ysarch-20261226`，Denial + GDM 51.2）；当前默认通过请求页在 Android 与 UEFI/Linux 间切换。旧 B 槽 `aboot.img` 方案已被替换。
 
 ## 2026-12-27 恢复模式直通（已实机验证）
 
@@ -8,6 +8,22 @@
 - 实机验证（CSOT+FPC，Android 13 / MIUI 14 `RKQ1.211001.001`，TWRP，内核不变）：`adb reboot recovery` 跳过菜单直接进 TWRP（`chosen/kshim,diag` 为 `gui=-1`，修复前为 `gui=0` 先显示 5 秒菜单）；保存 `uefi` 请求页（generation 1）后 `reboot recovery` 仍进 TWRP，请求页 `request_valid=yes/request_target=uefi` 未被消费，随后普通启动按请求页进入 Linux。
 - 产物：4 MiB runtime SHA256 `82743138f93b3a867591acbdc008f0c7949c42976b45ec39979d9ba06c536f29`；模块 zip `elish-uefi-boot-{magisk,ksu}-v1.0.0.zip` SHA256 `71371444de15fd9e68501f10a20384da2fb037f486886345d7ef7bcdb3364950`（Magisk 版已实机安装验证）。
 - 未验证项：冷启动插充电器的充电路径、KernelSU 版本模块、BOE/Goodix 变体。
+
+## 2026-12-27 发布 v2026.12.27（内核 7.3.8 + OOBE 首启）
+
+- [x] **镜像重建并发布**：以 `denial-oobe 0.1.0-3`（上游 `506a3c5`）、`elish-oobe 1.0-1`、`flavour-denial 1.0-9`、`linux-sm8250 7.3.8-2` 重建 CSOT+FPC 变体镜像；产物为 `root.img`（8 179 892 800 B，zstd `--long=27 -19` 分卷 1800 MiB）、`esp.img`（320 MiB FAT32 4K 扇区）、`uefi.img`、`elish-uefi-boot-{magisk,ksu}-v1.0.0.zip` 与 `SHA256SUMS`。
+- [x] **发布前镜像内核对**（`debugfs` 只读导出，无需挂载）：`/var/lib/pacman/local` 含 `denial-oobe-0.1.0-3`、`elish-oobe-1.0-1`、`greetd-0.10.3-2`、`sway-1:1.12-4`、`flavour-denial-1.0-9`、`linux-sm8250-7.3.8-2`；`/usr/bin/denial-oobe` SHA256 `a9178f0d2bc85005a6fe774ad7a69da6648913840ccde7225490f5604a10215f`，`GLIBC` 需求上限 `2.43`，解释器 `/lib/ld-linux-aarch64.so.1`；`/etc/passwd` 无 uid ≥1000 的普通用户（首启走 OOBE）；`/etc/denial-oobe/config.toml` 为 `steps.updates = false`。ESP 内 `Image`（49 086 976 B）、`elish-csot-fpc.dtb`、`initramfs-linux.img`、`EFI/BOOT/{BOOTAA64.EFI,grub.cfg}` 齐全。
+- [x] **构建链修复**：`pkgbuilds/boot/android-bootimg-updater/PKGBUILD` 中 `update-bootimg.sh` 的 `sha256sums` 自 12-26 起即为错误值（`f7a6ab5b…`），本次全量预检暴露后修正为 `d6692598bdd96ffec5484bc1ffc48db6493b8e43a4ee040c115f09754813d00e`。`denial-oobe` 源文件名改为带 commit（`denial-apps-gpui-$_commit.tar.gz`），避免 `pkgver` 不变时复用同名旧 tarball 导致 `Failed to setup sources`。
+- 已知遗留：`pkgbuilds/linux/{msm8916,sdm670,sdm845}/extra_config` 三个软链接指向的 `common/linux/extra_config` 校验和与实际文件不符（`7703246944…` vs `8f0d3bce…`），这些 SoC 包不参与 sm8250 构建，暂未改动。
+- 未验证项：`denial-oobe` 仍是主机交叉编译临时包（正式 `_mode=host` chroot 包待补）；BOE、Goodix、Linux 单系统（`uefi.img` 刷 `boot_b`）未在对应实机验证。
+
+## 2026-12-27 首启 OOBE 接入（已实机验证）
+
+- [x] **首启改为 `denial-oobe` 创建用户**：`kupferbootstrap` 增加 `profiles.default.skip_create_user`，镜像不再预创建 `user` 账号；`gdm.service` drop-in 用 `/usr/local/bin/elish-display-manager` 包装，检测不到普通用户时启动 greetd → `/usr/local/bin/elish-greeter-session` → `sway -c /etc/sway/oobe.conf` → `/usr/bin/denial-oobe`。`rootfs/etc/sway/oobe.conf` 已修正竖屏旋转与触摸映射（实机触摸/方向验证通过）；`rootfs/etc/denial-oobe/config.toml` 保持 `steps.updates = false`（暂不启用更新步骤）。
+- [x] **OOBE finish 与用户初始化**：`rootfs/usr/local/bin/elish-oobe-finish` 调用共享 `/usr/local/bin/elish-provision-user` 部署 dotfiles、fish 与 Denial 默认设置后 `exit 0`，不再 `exec denial-session`，由 greetd/GDM 完成交接；`elish-firstboot` 也改为对首个普通用户调用同一脚本。传感器/colord/指纹 polkit 规则从 `subject.user == "user"` 改为 `subject.isInGroup("wheel")`。
+- [x] **OOBE 完成后卸载 OOBE 栈（2026-12-27 实机验证）**：新增 `elish-oobe` 元包（依赖 `denial-oobe`、`greetd`、`sway`）并加入 `profiles.default.pkgs_include`；`flavour-denial` 升到 `pkgrel=9`，移除对 OOBE 栈的依赖。`elish-display-manager` 在检测到普通用户后先执行 `/usr/local/bin/elish-oobe-cleanup`：卸载 `elish-oobe`/`denial-oobe`/`greetd`/`sway`，删除 `greeter` 用户/家目录、`/etc/greetd`、`/etc/denial-oobe`、`/etc/sway/oobe.conf`、OOBE 专用 polkit/sysusers/tmpfiles 与 helper 脚本，再交给 GDM。`/etc/tmpfiles.d/elish-wayland-sessions.conf` 同时保留 `sway.desktop` 删除兜底，确保 GDM 不显示 Sway 会话；`sway` 二进制仅用于 OOBE 宿主，不再作为 GDM 会话暴露。实机（CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261226`）走完 OOBE 后 `denial-oobe`/`elish-oobe`/`greetd`/`sway` 均已从 pacman 移除，`/usr/share/wayland-sessions` 只剩 `denial.desktop` 与 `gnome.desktop`，`/etc/sway`、`/etc/greetd`、`/home/greeter` 已删除，`display-manager.service` 指向 `gdm.service` 且 GDM 处于 `active`（`gnome-shell --mode=gdm` 停在登录页）。**发现并修复**：`userdel greeter` 原先在 greetd 重启出的 greeter 会话仍存活时执行，必然失败并残留 uid 963 用户；现已把删除逻辑移到包卸载之后，并先 `loginctl terminate-user greeter` + `pkill -u greeter` 再 `userdel`，设备上用新脚本复跑一次后 `id greeter` 报无此用户。
+- [x] **实机观察（未构成缺陷）**：OOBE 首帧出现前触摸约有数秒无响应，界面出现后触摸与方向正常（`output DSI-1 transform 90` + `input "type:touch" map_to_output DSI-1` 生效），判断为首帧/着色器预热延迟；`sway` 启动时会打印 `failed to execute 'swaybg'`（镜像未装 `swaybg`），非致命。
+- [x] **`denial-oobe` 改为源码构建**：`pkgbuilds/gnome_mobile/denial-oobe/PKGBUILD` 从固定 fork 提交的 GitHub tarball 构建 `denial-oobe` 与 `denial-oobe-service`，服务文件与许可直接取自源码树，不再打包本地预编译二进制。2026-12-27 已更新到 fork 提交 `506a3c5923e0ef3b9b7ffbe2e61c9b4a811fb58e`（tarball SHA256 `93a0dbc1ba6e28569fd165cdb5970cf93f4b1117122c197e361ccf973c834380`，`pkgrel=3`，含 `8a74951` 底部手势条 OSK、`74c9937` locale1 数组修复、`5771667` 手势条键盘、`506a3c5` 账号名/显示名说明与密码明文切换；`config.schema.json` 未变，与现有 `config.toml` 兼容）。ELF 仅动态依赖 `libxkbcommon.so.0`、`libgcc_s.so.1`、`libm.so.6`、`libc.so.6`（fontconfig/wayland 走 dlopen）。**注意**：发布镜像中的 `denial-oobe 0.1.0-3` 仍由主机交叉编译（glibc 2.43 库目录重链接，最大需求 `GLIBC_2.43`，二进制 `a9178f0d…`/`5764b0cb…`，包 SHA256 `dc6fad00…`）后临时打包，不是本地 aarch64 chroot `_mode=host` 原生产物；`f2e490f8` 曾在 chroot 中构建成功（`denial-oobe-0.1.0-1`，qemu 下约 49 分钟），正式替换包待后续补构建。首次交叉编译误链接宿主机 glibc 2.44 导致设备报 `GLIBC_2.44 not found`，已修正为 chroot glibc 2.43 目录。`elish-oobe-1.0-1`（SHA256 `e1565e96…`）与 `flavour-denial-1.0-9`（SHA256 `466ac50a…`）也已在本地构建成功。
 
 ## 2026-12-26 收尾（kShim + UEFI 双系统迁移与实机验证）
 

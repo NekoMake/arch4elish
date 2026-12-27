@@ -126,10 +126,11 @@ current = "default"
 parent = ""
 device = "sm8250-xiaomi-elish-csot-fpc"
 flavour = "denial"
-pkgs_include = ["elish-boot-splash"]
+pkgs_include = ["elish-boot-splash", "elish-oobe"]
 pkgs_exclude = []
 hostname = "kupfer"
 username = "user"
+skip_create_user = true
 password = "<your-device-password>"
 size_extra_mb = "0"
 
@@ -149,8 +150,9 @@ pkgs_exclude = ["elish-boot-splash"]
   - `sm8250-xiaomi-elish-boe-goodix`
   刷错面板（CSOT/BOE）会黑屏；FPC/Goodix 选错则指纹不可用。
 - `flavour = "denial"` 使用本仓库的 `pkgbuilds/gnome_mobile/flavour-denial`（stock gnome-shell/mutter/gdm + denial + vulkan-freedreno，不含 mobile 包）。
-- `password` 是镜像里 `user` 用户的密码（同时供 SSH/sudo 使用）；首次构建请改成你自己的密码，不要沿用示例/公开值。
-- `pkgs_include = ["elish-boot-splash"]` 让默认构建带 Plymouth 开机动画；`nosplash` profile 继承 default 但排除该包。详见 [BOOT-SPLASH.md](../BOOT-SPLASH.md)。
+- `skip_create_user = true` 不在镜像里预创建普通用户；首次启动由 `denial-oobe` 引导创建账户，并设置默认 shell 与 dotfiles。`username`/`password` 此时仅作为构建配置占位，不再是默认登录凭据。
+- `elish-oobe` 元包依赖 `denial-oobe`、`greetd`、`sway`，只在首启 OOBE 期间使用；创建首用户后 `elish-oobe-cleanup` 会卸载这组包并清理 greeter 配置，随后由 GDM 接管登录。OOBE 栈不放在 `flavour-denial` 依赖里，避免卸载后桌面 flavour 依赖破损。
+- `pkgs_include = ["elish-boot-splash", "elish-oobe"]` 让默认构建带 Plymouth 开机动画与首启 OOBE；`nosplash` profile 继承 default 但排除 `elish-boot-splash`。详见 [BOOT-SPLASH.md](../BOOT-SPLASH.md) 与 [desktop.md](desktop.md)。
 
 可用 `kupferbootstrap config get profiles.default.device` 之类命令确认配置已被解析。
 
@@ -621,7 +623,7 @@ iptables -I FORWARD 1 -o <usb-if> -m state --state RELATED,ESTABLISHED -j ACCEPT
 | [kShimC4elish](https://github.com/lgs3137/kShimC4elish) | kShim 启动菜单与 boot 重打包基础（本仓库使用 [NekoMake/kShimC4elish](https://github.com/NekoMake/kShimC4elish) fork，新增请求页、NT36523 触摸与模块） | lgs3137 / tc1911 |
 | [xiaomi-elish-linux](https://github.com/lgs3137/xiaomi-elish-linux) | UEFI BootShim/FD（`boot-elish.img`）与 GRUB `BOOTAA64.EFI` | lgs3137 |
 | [xiaomi-elish-firmware](https://github.com/lujianhua/xiaomi-elish-firmware) | NT36523 触摸固件（`nt36523-csot.bin` / `nt36523-boe.bin`）与 hexagonfs 参考 | lujianhua |
-| Magma-71453 参考仓库 | `pmos-sm8250-fork.config` 内核配置起点与设备经验 | 社区 |
+| Magma-71453 参考仓库 | 7.3.8 内核源码与 `pmos-sm8250-fork.config` 起点、设备经验（本仓库在其基础上做设备补丁与打包） | [Magma-71453/xiaomi-mipad5pro-archlinuxarm](https://github.com/Magma-71453/xiaomi-mipad5pro-archlinuxarm) |
 | [Denial](https://denialwm.github.io)（denialwm/phonewave） | 手机桌面 shell（官方 aarch64 二进制仓库）；震动服务 hapticd 亦出自该组织 | Denial 团队 |
 | [qsee-supplicant](https://github.com/wrobelda/qsee-supplicant) | QSEE TEE TA 加载器/listener（wrobelda 的 Goodix 指纹栈组件，本机 FPC 变体复用） | wrobelda |
 | [linux-qcom-qseecom-tee](https://github.com/erecz/lin-qcom-qseecom-tee)（0011 补丁参考） | QSEECOM TEE 内核驱动补丁 | 社区（wrobelda/erecz 系） |
