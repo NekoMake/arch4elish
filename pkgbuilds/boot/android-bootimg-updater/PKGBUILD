@@ -16,7 +16,7 @@ source=(
 )
 sha256sums=(
     caf8d62ce7fa26d575f05df6dec9d43b5900e665d9011ab491b02dc1aee253a6
-    f7a6ab5bda364c0b7b8ee806dfe8ef5ff4c22c3da94a50e52745d7ade8a8c763
+    d6692598bdd96ffec5484bc1ffc48db6493b8e43a4ee040c115f09754813d00e
 )
 
 package() {
