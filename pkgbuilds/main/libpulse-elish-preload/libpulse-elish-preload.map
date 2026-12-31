@@ -1,0 +1,6 @@
+PULSE_0 {
+  global:
+    pa_sw_volume_from_linear;
+    pa_sw_volume_to_linear;
+  local: *;
+};

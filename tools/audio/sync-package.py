@@ -8,11 +8,16 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
+    "usr/share/alsa/ucm2/Xiaomi/elish/elish.conf": "elish.conf",
     "usr/share/alsa/ucm2/Xiaomi/elish/HiFi.conf": "elish_HiFi.conf",
+    "usr/share/alsa/ucm2/conf.d/sm8250/sm8250.conf": "sm8250.conf",
     "usr/lib/elish-speaker": "elish-speaker",
     "usr/lib/systemd/system/elish-speaker.service": "elish-speaker.service",
+    "etc/wireplumber/wireplumber.conf.d/61-elish-mic-format.conf":
+        "61-elish-mic-format.conf",
     "etc/wireplumber/wireplumber.conf.d/99-elish-speaker-compressor.conf":
         "99-elish-speaker-compressor.conf",
+    "etc/modprobe.d/50-snd-soc-sm8250.conf": "50-snd-soc-sm8250.conf",
 }
 
 if __name__ == "__main__":
@@ -31,11 +36,14 @@ if __name__ == "__main__":
     sources = [
         "elish.conf",
         "elish_HiFi.conf",
+        "sm8250.conf",
         "sm8250-common.conf",
         "elish-speaker",
         "elish-speaker.service",
         "elish-speaker-compressor.c",
+        "61-elish-mic-format.conf",
         "99-elish-speaker-compressor.conf",
+        "50-snd-soc-sm8250.conf",
     ]
     hashes = [hashlib.sha256((package.parent / name).read_bytes()).hexdigest() for name in sources]
     checksums = "sha256sums=(" + "\n            ".join(repr(value) for value in hashes) + ")"

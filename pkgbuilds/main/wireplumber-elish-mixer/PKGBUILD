@@ -1,0 +1,75 @@
+# Plugin-only replacement for the old same-name wireplumber override.
+#
+# Upstream wireplumber stays installed and rolling; this package ships the
+# patched mixer-api module in a private module directory and points
+# WIREPLUMBER_MODULE_DIR at it via a systemd user drop-in.
+
+_mode=host
+pkgname=wireplumber-elish-mixer
+pkgver=0.5.21
+pkgrel=1
+pkgdesc="Elish piecewise volume mapping for WirePlumber mixer API (plugin)"
+url="https://pipewire.pages.freedesktop.org/wireplumber/"
+arch=(aarch64)
+license=(MIT)
+depends=(
+    'wireplumber=0.5.21-1'
+    'libwireplumber=0.5.21-1'
+    'libwireplumber-0.5.so=0-64'
+    glib2
+    'libglib-2.0.so=0-64'
+    'libgobject-2.0.so=0-64'
+    glibc
+)
+makedepends=(
+    meson
+    ninja
+    glib2-devel
+    libpipewire
+    lua
+)
+source=(
+    "wireplumber-$pkgver.tar.gz::https://gitlab.freedesktop.org/pipewire/wireplumber/-/archive/$pkgver/wireplumber-$pkgver.tar.gz"
+    "0001-mixer-api-quadratic-volume-scale.patch"
+    "10-elish-wireplumber-module-dir.conf"
+)
+sha256sums=(
+    '163f8e49725a1d442c7223799fad4764b1e07b18fd8218d6a4f9b2ac3096f844'
+    '756b3eb2060ac1a0ca02d36be4c2bb711b4dda2b154c4878eeb44401126c64c5'
+    '2695207680aa76337d0edeb8b807dab0a349715c22ae3ce33ea0ec53fd17b8c6'
+)
+
+prepare() {
+    cd "wireplumber-$pkgver"
+    patch -Np1 -i "$srcdir/0001-mixer-api-quadratic-volume-scale.patch"
+}
+
+build() {
+    cd "wireplumber-$pkgver"
+
+    # Build only the mixer-api module. The historic "cubic" enum is kept for
+    # config compatibility and now implements the quadratic mapping.
+    meson setup build \
+        --prefix=/usr \
+        --libdir=/usr/lib \
+        --buildtype=plain \
+        -D doc=disabled \
+        -D introspection=disabled \
+        -D tests=false \
+        -D dbus-tests=false \
+        -D system-lua=true \
+        -D systemd=disabled \
+        -D elogind=disabled \
+        -D systemd-system-service=false \
+        -D systemd-user-service=false
+
+    ninja -C build modules/libwireplumber-module-mixer-api.so
+}
+
+package() {
+    install -Dm755 \
+        "$srcdir/wireplumber-$pkgver/build/modules/libwireplumber-module-mixer-api.so" \
+        "$pkgdir/usr/lib/elish/wireplumber-0.5/libwireplumber-module-mixer-api.so"
+    install -Dm644 "$srcdir/10-elish-wireplumber-module-dir.conf" \
+        "$pkgdir/usr/lib/systemd/user/wireplumber.service.d/10-elish-wireplumber-module-dir.conf"
+}
