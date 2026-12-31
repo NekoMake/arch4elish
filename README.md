@@ -77,7 +77,37 @@ sudo elish-next-boot request uefi --reboot   # 写入后重启
 
 ### 音量
 
-直接用桌面滑块在 0–100% 调节即可。百分比曲线、硬件增益与压缩器参数见 [docs/hardware.md › 扬声器音量](docs/hardware.md#扬声器音量)。
+直接用桌面滑块在 0–100% 调节即可。百分比曲线由三个独立插件包实现（`pipewire-elish-pulse`、`wireplumber-elish-mixer`、`libpulse-elish-preload`），不再覆盖上游同名包；硬件增益与压缩器参数见 [docs/hardware.md › 扬声器音量](docs/hardware.md#扬声器音量)。
+
+### 更新软件包
+
+自有包发布在 GPG 签名的不可变 GitHub Release 仓库（`[elish]`，标签
+`elish-repo-YYYY.MM.DD`）；上游 Arch Linux ARM / denial / kupfer 仓库继续滚动。
+设备上执行：
+
+```sh
+elish-update --check     # 只解析最新不可变标签
+sudo elish-update        # 更新 mirrorlist/keyring → 预检完整事务 → pacman -Su
+```
+
+`elish-update` 会把旧同名音频覆盖包（`pipewire-pulse` / `wireplumber` / `libpulse`
+的高 `pkgrel` 版本）在同一个完整事务中降级回上游版本，再安装插件包；预检失败
+不会升级任何包。
+
+旧镜像（没有 `[elish]`、`elish-keyring`、`elish-update`）先用迁移脚本接入同一
+签名仓库，之后同样执行 `sudo elish-update`：
+
+```sh
+curl -fsSLO https://github.com/NekoMake/arch4elish/releases/latest/download/elish-migrate.sh
+bash elish-migrate.sh --dry-run
+sudo bash elish-migrate.sh
+```
+
+迁移脚本会写入 keyring、备份并插入 `[elish]`、降级旧同名覆盖包、让组件包接管
+未跟踪的 rootfs 文件，再执行完整事务；详见
+[tools/repo/README.md](tools/repo/README.md)。迁移脚本已用本地测试源在实机验证；
+从 GitHub Release 下载并执行 `elish-update` 的完整链路尚未实机验证。主机侧构建与
+发布工具见 [tools/repo/README.md](tools/repo/README.md)。
 
 ### 通过 USB 连接
 
@@ -85,7 +115,7 @@ sudo elish-next-boot request uefi --reboot   # 写入后重启
 
 ### 更新内核
 
-在设备上 `pacman -U` 新构建的内核包即可，pacman hook 会自动重建 initramfs 并更新 ESP（`/boot`）中的 `Image`、变体 DTB 和 `grub.cfg`，不再重打 `aboot.img` 或刷写 boot 分区。Android OTA 后需重新 root 并重装本模块才能恢复合体启动。
+推荐直接运行 `sudo elish-update`（会先校验签名与预检完整事务）。也可以把新构建的内核包推到设备执行 `pacman -U`：pacman hook 会自动重建 initramfs 并更新 ESP（`/boot`）中的 `Image`、变体 DTB 和 `grub.cfg`，不再重打 `aboot.img` 或刷写 boot 分区。Android OTA 后需重新 root 并重装本模块才能恢复合体启动。
 
 ## 文档
 

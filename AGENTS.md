@@ -108,12 +108,24 @@ linux       ext4，LABEL=kupfer_root（root.img，约 7.62 GiB 起）
 11. **本地与发布流程一致。** 本仓库没有 GitHub Actions 工作流或统一 `tests/run.sh`；
     发布镜像靠本地构建和人工校验和，不能假设 CI 会替你把关。同一套脚本/配置/包列表
     在本地构建和发布文档中必须一致；发现分叉先修流程，不要绕过校验。
+12. **发布自有包前先同步源，再发签名仓库。** 改 `rootfs/` 后先运行
+    `python3 tools/rootfs/sync-package.py`（音频改动同时运行
+    `python3 tools/audio/sync-package.py`）并确认 `--check`；改 `pkgbuilds/` 后先
+    `rsync -a --exclude='.git' ./pkgbuilds/ ~/.cache/kupfer/pkgbuilds/`；新增、
+    改名或退役包要同步更新 `tools/repo/packages.txt` 并清理缓存旧包。发包必须通过
+    `tools/repo/release.sh`（先 `--dry-run`）或 `tools/repo/build-repo.py` 生成并
+    发布新的不可变 `elish-repo-YYYY.MM.DD` GitHub Release（含签名数据库、包
+    `.sig`、`elish-migrate.sh` 与 `SHA256SUMS`），不能只 `packages build` 或覆盖
+    同名 Release；发布 GitHub Release 前必须获得用户明确授权。发布后确认
+    `sha256sum -c SHA256SUMS`、GPG 签名与最新标签解析，设备端
+    `/etc/pacman.d/elish-mirrorlist` 由 `elish-update` 自动切到新标签（必要时用
+    `--tag` 固定/回滚），并在 `TODO.md` 记录版本与验证结果。
 
 ## 3. 目录、真相源与私有文件
 
 | 路径 | 用途 |
 |---|---|
-| `pkgbuilds/` | 本地 PKGBUILD（内核、设备包、固件包、flavour、本地重打包的 pipewire/wireplumber/libpulse 等） |
+| `pkgbuilds/` | 本地 PKGBUILD（内核、设备包、固件包、flavour、`pipewire-elish-pulse`/`wireplumber-elish-mixer`/`libpulse-elish-preload` 插件与 `elish-*` 组件包等） |
 | `pkgbuilds/linux/sm8250/` | 内核 PKGBUILD、`pmos-sm8250-fork.config`、`extra_config`、补丁 `0001`–`0038`、mkinitcpio hooks/preset |
 | `pkgbuilds/device/device-sm8250-xiaomi-elish/` | 四种设备变体包（`csot/boe` × `fpc/goodix`）、deviceinfo、udev 规则、cmdline |
 | `pkgbuilds/device/device-sm8250-common/` | UCM、`elish-speaker` 校准服务、LADSPA 压缩器、公共 mkinitcpio 配置 |
@@ -125,6 +137,8 @@ linux       ext4，LABEL=kupfer_root（root.img，约 7.62 GiB 起）
 | `tools/pull-android-files.sh` | 从 Android 槽拉取私有文件（`fpcenu` TA、hexagonfs 树、可选固件探测） |
 | `tools/fetch-uefi-assets.sh` | 下载并校验固定 commit 的 `boot-elish.img` 与 `BOOTAA64.EFI`（缓存不入库） |
 | `tools/audio/` | 音频包同步与实机验证脚本（`sync-package.py`、`verify-playback.sh` 等） |
+| `tools/rootfs/sync-package.py` | 从 `rootfs/` 同步并检查 `elish-*` 组件包的 `files/` 构建输入 |
+| `tools/repo/` | 签名 `[elish]` 仓库工具：`packages.txt` 白名单、`build-packages.sh`、`build-repo.py`、`release.sh`、`elish-migrate.sh` 与说明 `README.md` |
 | `tools/fingerprint/` | FPC QSEE 探针、客户端与 mock 测试 |
 | `kupferbootstrap/` | 本仓库自带的 kupferbootstrap fork（`download_file` 重试加固；`src/kupferbootstrap/image/{image.py,uefi.py}` 负责 ESP/UEFI 镜像构建） |
 | `kShimC4elish/` | 本仓库内被忽略的配套仓库（手动 clone）：kShim fork、请求页实现、`elish-boot-repack` 与 Magisk/KernelSU 模块源码（构建产物不入库）；兼容旧布局 `../kShimC4elish/` |
@@ -327,6 +341,13 @@ bash verify-speaker.sh        # 或 tools/audio/verify-playback.sh（桌面用�
 
 **发布：**
 
+- 自有包发布：先同步真相源（`python3 tools/rootfs/sync-package.py` /
+  `python3 tools/audio/sync-package.py`，并确认 `--check`；`pkgbuilds/` 已 rsync 到
+  `~/.cache/kupfer/pkgbuilds/`），再执行 `tools/repo/release.sh --dry-run` 检查，
+  确认后发布新的不可变 `elish-repo-YYYY.MM.DD` Release（`release.sh` 或
+  `build-repo.py publish` 前需用户明确授权）；发布后核对 `SHA256SUMS`、GPG 签名与
+  上传文件含 `elish-migrate.sh`，并确认 `elish-update` 能解析最新标签。老系统先用
+  `elish-migrate.sh` 接入签名仓库。详见 [tools/repo/README.md](tools/repo/README.md)。
 - 发布资源由本地 `image build` 生成（自动叠加 `rootfs/`，输出 `root.img`、`esp.img`、
   `uefi.img`、模块 zip 与 `SHA256SUMS`）；`root.img` 可 zstd 分卷。发布前确认镜像内
   包含预期的 `linux-sm8250`、`flavour-denial`、`elish-boot-splash` 等版本，并在文档/

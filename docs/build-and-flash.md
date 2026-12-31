@@ -19,13 +19,19 @@ pkgbuilds/            本地 PKGBUILD（kupferbootstrap 用，共 100+ 个）
   boot/android-bootimg-updater/        ESP 更新 hook（更新 /boot 的 Image/DTB/grub.cfg）
   firmware/sm8250-xiaomi-elish/        elish 固件包（fpcenu.* 需本地放入，其余从 GitHub 下载）
   gnome_mobile/flavour-denial/         桌面 flavour 元包
+  main/elish-{base-config,boot,charge-control,display-color,sensors,fingerprint,network,clock,desktop,update}/  从 rootfs/ 拆出的组件包（files/ 由 tools/rootfs/sync-package.py 同步）
+  main/{pipewire-elish-pulse,wireplumber-elish-mixer,libpulse-elish-preload}/  音量百分比映射插件包
+  main/{elish-keyring,elish-meta}/     签名仓库公钥与运行时元包
 rootfs/               设备根文件系统覆盖（真相源；image build 自动应用）
   etc/gdm/custom.conf               AutomaticLoginEnable=False（勿开自动登录！）
+  etc/pacman.conf                  [elish] 签名仓库配置（elish-update 管理 mirrorlist）
   etc/systemd/system/display-manager.service -> gdm.service
   usr/share/wayland-sessions/denial.desktop
-  usr/local/bin/elish-*             充电控制 / 时钟 / MAC 地址 / 传感器 / elish-next-boot 等本机脚本
+  usr/local/bin/elish-*             充电控制 / 时钟 / MAC 地址 / 传感器 / elish-next-boot / elish-update 等本机脚本
   usr/share/qcom/...                Qualcomm hexagonfs 树（不入库，由脚本拉取）
   usr/share/fonts/...               字体（不入库，自行下载）
+tools/rootfs/sync-package.py         同步 rootfs/ 到组件包 files/ 并检查覆盖
+tools/repo/                          显式包清单、签名建库与 GitHub Release 发布工具（见 tools/repo/README.md）
 tools/pull-android-files.sh          从 Android 槽 adb 拉取私有文件到本仓库
 tools/fetch-uefi-assets.sh           下载并校验固定版本的 UEFI 素材（不入库）
 setup-greeter.sh.legacy-greetd       旧 greetd+sway+gtkgreet 方案（已废弃，留档）
@@ -151,7 +157,8 @@ pkgs_exclude = ["elish-boot-splash"]
   刷错面板（CSOT/BOE）会黑屏；FPC/Goodix 选错则指纹不可用。
 - `flavour = "denial"` 使用本仓库的 `pkgbuilds/gnome_mobile/flavour-denial`（stock gnome-shell/mutter/gdm + denial + vulkan-freedreno，不含 mobile 包）。
 - `skip_create_user = true` 不在镜像里预创建普通用户；首次启动由 `denial-oobe` 引导创建账户，并设置默认 shell 与 dotfiles。`username`/`password` 此时仅作为构建配置占位，不再是默认登录凭据。
-- `elish-oobe` 元包依赖 `denial-oobe`、`greetd`、`sway`，只在首启 OOBE 期间使用；创建首用户后 `elish-oobe-cleanup` 会卸载这组包并清理 greeter 配置，随后由 GDM 接管登录。OOBE 栈不放在 `flavour-denial` 依赖里，避免卸载后桌面 flavour 依赖破损。
+- `elish-oobe` 元包依赖 `denial-oobe`、`greetd`、`sway` 与 `elish-desktop`，只在首启 OOBE 期间使用；创建首用户后 `elish-oobe-cleanup` 会卸载这组包并清理 greeter 配置，随后由 GDM 接管登录。OOBE 栈不放在 `flavour-denial` 依赖里，避免卸载后桌面 flavour 依赖破损。
+- `device-sm8250-xiaomi-elish-common` 依赖 `elish-meta`，由它拉入从 `rootfs/` 拆分出的组件包（`elish-base-config`、`elish-boot`、`elish-charge-control`、`elish-display-color`、`elish-sensors`、`elish-fingerprint`、`elish-network`、`elish-clock`、`elish-desktop`、`elish-update`、`elish-keyring`）以及三个音频插件包。组件包的 `files/` 构建输入由 `tools/rootfs/sync-package.py` 从 `rootfs/` 同步（未跟踪，需 rsync 到 kupfer 缓存）；私有 `rootfs/usr/share/qcom/`、字体与历史预编译二进制仍只通过 rootfs 覆盖层提供。
 - `pkgs_include = ["elish-boot-splash", "elish-oobe"]` 让默认构建带 Plymouth 开机动画与首启 OOBE；`nosplash` profile 继承 default 但排除 `elish-boot-splash`。详见 [BOOT-SPLASH.md](../BOOT-SPLASH.md) 与 [desktop.md](desktop.md)。
 
 可用 `kupferbootstrap config get profiles.default.device` 之类命令确认配置已被解析。
@@ -163,10 +170,11 @@ pkgs_exclude = ["elish-boot-splash"]
 kupferbootstrap packages init
 
 # 2) 用本仓库的 pkgbuilds/ 覆盖（同步本地修改/新增包，不删除上游其余包）
+python3 tools/rootfs/sync-package.py
 rsync -a --exclude='.git' ./pkgbuilds/ ~/.cache/kupfer/pkgbuilds/
 ```
 
-为什么需要第 2 步：kupferbootstrap 的所有包查找、SRCINFO 解析和 `makepkg` 都在 `~/.cache/kupfer/pkgbuilds/` 中进行；只改仓库里的 `pkgbuilds/` 不会生效。每次修改 `pkgbuilds/`（PKGBUILD、补丁、install 文件等）后都要重新执行 rsync。**不要加 `--delete`**：缓存中的 `~/.cache/kupfer/pkgbuilds/<pkg>/*.tar.gz` 等下载源码不在仓库里，`--delete` 会误删它们（如 `qsee-supplicant-0.1.1.tar.gz` 需按 PKGBUILD 的 SHA256 从上游重新生成/下载）。
+为什么需要第 2 步：kupferbootstrap 的所有包查找、SRCINFO 解析和 `makepkg` 都在 `~/.cache/kupfer/pkgbuilds/` 中进行；只改仓库里的 `pkgbuilds/` 不会生效。每次修改 `pkgbuilds/`（PKGBUILD、补丁、install 文件等）或 `rootfs/` 组件包文件后都要重新执行同步。**不要加 `--delete`**：缓存中的 `~/.cache/kupfer/pkgbuilds/<pkg>/*.tar.gz` 等下载源码不在仓库里，`--delete` 会误删它们（如 `qsee-supplicant-0.1.1.tar.gz` 需按 PKGBUILD 的 SHA256 从上游重新生成/下载）。`pkgbuilds/**/files/` 是组件包生成目录，已加入 `.gitignore`。
 
 - `kupferbootstrap packages update` 会 `git pull` 上游并可能覆盖/冲突本地改动；执行后要重新 rsync 本仓库 `pkgbuilds/`。
 - 如果本仓库**删除或改名**了某个包（例如 `main/libdisplay-info` 旧 0.2.0），仅 rsync 不会删除缓存里的旧目录；请手动从 `~/.cache/kupfer/pkgbuilds/` 删除旧 PKGBUILD/包，并用 `repo-remove` 从本地仓库移除旧包，否则旧包会遮蔽 ALARM 版本（GDM 黑屏，见 [troubleshooting.md](troubleshooting.md)）。
@@ -296,7 +304,7 @@ sudo -E env "PATH=$PATH" kupferbootstrap image build
   - `elish-uefi-boot-{magisk,ksu}-v*.zip`：从 `kShimC4elish` 仓库复制过来的 Magisk / KernelSU 模块包，安装后在设备上把当前活动槽原厂 boot 修补为「Android + kShim + UEFI」合体镜像；
   - `SHA256SUMS`：上述全部产物的校验和。
 - `full.img` 与旧 `boot.img` 不再默认产出；`image flash` / `image boot` 子命令已移除，kupferbootstrap 只负责构建。
-- 首次构建耗时较长（要编译内核、libfprint-goodixqsee、qsee-supplicant、本地重打包的 pipewire-pulse/wireplumber/libpulse 等）；后续有 ccache/本地仓库会快很多。
+- 首次构建耗时较长（要编译内核、libfprint-goodixqsee、qsee-supplicant、三个本地音频插件包等）；后续有 ccache/本地仓库会快很多。
 - 构建依赖 Docker 镜像内的 `dosfstools` 与 `mtools`（`kupferbootstrap/Dockerfile` 已加入）；ESP 通过 mtools 在容器内以 root 填充，不依赖主机 loop mount。
 
 ### UEFI / ESP 素材来源与校验
@@ -538,6 +546,7 @@ fastboot reboot
 
 ### 4. 后续更新
 
+- **老系统接入签名包仓库**：若已有 Linux 系统还没有 `[elish]`、`elish-keyring`、`elish-update`，在设备上获取 `elish-migrate.sh`（随最新 Release 上传，或从主机 `scp tools/repo/elish-migrate.sh`）后运行 `bash elish-migrate.sh --dry-run` 与 `sudo bash elish-migrate.sh`；脚本会写入 keyring、备份并插入 `[elish]`、降级旧同名音频覆盖包、让组件包接管未跟踪的 rootfs 文件并完成一次完整事务，之后用 `sudo elish-update` 更新。详见 [tools/repo/README.md](../tools/repo/README.md)。
 - **只更新内核 / initramfs / dtb（推荐，不丢数据）**：把 `linux-sm8250-*-aarch64.pkg.tar.xz` 推到设备执行 `pacman -U`，pacman hook 会自动 `mkinitcpio` 并运行 `/usr/bin/update-bootimg`，更新 ESP（`/boot`）中的 `Image`、变体 DTB、外部 `EFI/BOOT/grub.cfg`，同时等长修补 `EFI/BOOT/BOOTAA64.EFI` 内嵌的 GRUB 配置；不再重打 `aboot.img` 或刷写 `boot_b`。设备上 `uname -r` 验证版本。该 hook 已在 2026-12-26 实机验证幂等。
 - **重刷整个 rootfs**：直接重新执行 `fastboot flash linux ...root.img`（会覆盖整个 Linux 分区，`/home/user` 数据会丢失，先备份）。如只更新 `rootfs/` 覆盖层，可在设备 Linux 运行时用 tar 解包到 `/`（不要覆盖正在运行的关键库后不重启）：
 
