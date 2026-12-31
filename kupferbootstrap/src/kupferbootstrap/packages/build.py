@@ -14,6 +14,7 @@ from kupferbootstrap.constants import (
     CROSSDIRECT_PKGS,
     QEMU_BINFMT_PKGS,
     GCC_HOSTSPECS,
+    RUST_TARGETS,
     ARCHES,
     Arch,
     CHROOT_PATHS,
@@ -66,6 +67,80 @@ def get_makepkg_env(arch: Optional[Arch] = None):
     if arch and arch != native:
         env |= {"QEMU_LD_PREFIX": f"/usr/{GCC_HOSTSPECS[native][arch]}"}
     return env
+
+
+def _get_chroot_pkg_version(chroot: BuildChroot, pkgname: str) -> Optional[str]:
+    localdb = chroot.get_path("var/lib/pacman/local")
+    if not os.path.isdir(localdb):
+        return None
+    for entry in os.listdir(localdb):
+        if not entry.startswith(f"{pkgname}-"):
+            continue
+        desc = os.path.join(localdb, entry, "desc")
+        if not os.path.exists(desc):
+            continue
+        with open(desc) as file:
+            lines = file.read().splitlines()
+        try:
+            name = lines[lines.index("%NAME%") + 1]
+            version = lines[lines.index("%VERSION%") + 1]
+        except (ValueError, IndexError):
+            continue
+        if name == pkgname:
+            return version
+    return None
+
+
+def ensure_rust_cross_target(
+    native_chroot: BuildChroot,
+    target_chroot: BuildChroot,
+    arch: Arch,
+):
+    """
+    Copy the foreign-arch Rust standard library from the target chroot into
+    the native chroot so a native rustc can cross-compile for `arch`.
+    """
+    rust_target = RUST_TARGETS.get(arch)
+    if not rust_target:
+        logging.warning(f"No Rust target triple known for {arch}")
+        return
+    rel = os.path.join("usr/lib/rustlib", rust_target)
+    source = target_chroot.get_path(rel)
+    dest = native_chroot.get_path(rel)
+    if not os.path.isdir(source):
+        logging.warning(
+            f"Rust target library {rust_target!r} not found in {target_chroot.name}; "
+            "install rust in the target chroot for cross-compiling Rust packages"
+        )
+        return
+    native_rust = _get_chroot_pkg_version(native_chroot, "rust")
+    target_rust = _get_chroot_pkg_version(target_chroot, "rust")
+    if native_rust and target_rust:
+        def upstream(version: str) -> str:
+            return version.split(":", 1)[-1].rsplit("-", 1)[0]
+
+        if upstream(native_rust) != upstream(target_rust):
+            raise Exception(
+                f"Rust versions differ between chroots ({native_chroot.name}: "
+                f"{native_rust}, {target_chroot.name}: {target_rust}); "
+                "cross-compiling Rust needs a matching rustc/std version. "
+                "Update both chroots or build the package with _mode=host."
+            )
+    logging.info(
+        f"Syncing Rust target library {rust_target} from "
+        f"{target_chroot.name} to {native_chroot.name}"
+    )
+    result = run_root_cmd(["mkdir", "-p", dest])
+    if result.returncode != 0:
+        raise Exception(f"Failed to create Rust target directory {dest}")
+    result = run_root_cmd(
+        ["rsync", "-a", "--delete", f"{source}/", f"{dest}/"]
+    )
+    if result.returncode != 0:
+        raise Exception(
+            f"Failed to copy Rust target library {rust_target} "
+            f"from {source} to {dest}"
+        )
 
 
 def init_local_repo(repo: str, arch: Arch):
@@ -752,6 +827,36 @@ def build_package(
             "etc", os.path.basename(makepkg_path_absolute)
         )
         native_chroot.mount_crosscompile(target_chroot)
+
+        # Generic cross-build environment: point pkg-config and Rust/Cargo at
+        # the mounted target chroot sysroot (and give the `cc` crate the cross
+        # compiler/target flags).
+        hostspec = GCC_HOSTSPECS[native_chroot.arch][arch]
+        rust_target = RUST_TARGETS[arch]
+        rust_env_key = rust_target.upper().replace("-", "_")
+        cc_env_key = rust_target.replace("-", "_")
+        sysroot = chroot_relative.rstrip("/")
+        env |= {
+            "PKG_CONFIG_SYSROOT_DIR": sysroot,
+            "PKG_CONFIG_LIBDIR": (
+                f"{sysroot}/usr/lib/pkgconfig:{sysroot}/usr/share/pkgconfig"
+            ),
+            "PKG_CONFIG_ALLOW_CROSS": "1",
+            "CARGO_BUILD_TARGET": rust_target,
+            f"CARGO_TARGET_{rust_env_key}_LINKER": f"{hostspec}-gcc",
+            f"CARGO_TARGET_{rust_env_key}_RUSTFLAGS": (
+                f"-C link-arg=--sysroot={sysroot} "
+                f"-C link-arg=-L{sysroot}/usr/lib "
+                f"-C link-arg=-Wl,-rpath-link,{sysroot}/usr/lib"
+            ),
+            f"CC_{cc_env_key}": f"{hostspec}-gcc",
+            f"CXX_{cc_env_key}": f"{hostspec}-g++",
+            f"AR_{cc_env_key}": f"{hostspec}-ar",
+            f"CFLAGS_{cc_env_key}": f"--sysroot={sysroot}",
+            f"CXXFLAGS_{cc_env_key}": f"--sysroot={sysroot}",
+        }
+        if needs_rust:
+            ensure_rust_cross_target(native_chroot, target_chroot, arch)
     else:
         logging.info(f"Host-compiling {package.path}")
         build_root = target_chroot

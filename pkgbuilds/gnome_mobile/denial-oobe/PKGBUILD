@@ -1,13 +1,13 @@
 # Maintainer: local arch4elish packaging
 # Builds denial-oobe and denial-oobe-service from the pinned fork commit and
 # installs the upstream D-Bus/systemd service files from the source tree.
-# Native aarch64 build in the target chroot keeps the result reproducible;
+# Cross-compiled natively in the x86_64 build chroot (no qemu rustc);
 # RUST_FONTCONFIG_DLOPEN=1 avoids build-time pkg-config for fontconfig (the
 # crate dlopens libfontconfig at runtime instead), matching the deployed binary.
-_mode=host
+_mode=cross
 pkgname=denial-oobe
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Denial first-start wizard (denial-oobe + org.denialwm.Oobe1 service)"
 arch=('aarch64')
 url="https://github.com/minecraft1024a/denial-apps-gpui"
@@ -36,13 +36,15 @@ prepare() {
 build() {
     cd "$srcdir/denial-apps-gpui-$_commit"
     export RUST_FONTCONFIG_DLOPEN=1
+    export CARGO_BUILD_TARGET="${CARGO_BUILD_TARGET:-aarch64-unknown-linux-gnu}"
     cargo build --frozen --release --locked -p denial-oobe -p denial-oobe-service
 }
 
 package() {
     cd "$srcdir/denial-apps-gpui-$_commit"
-    install -Dm755 target/release/denial-oobe "$pkgdir/usr/bin/denial-oobe"
-    install -Dm755 target/release/denial-oobe-service "$pkgdir/usr/bin/denial-oobe-service"
+    local target="${CARGO_BUILD_TARGET:-aarch64-unknown-linux-gnu}"
+    install -Dm755 "target/$target/release/denial-oobe" "$pkgdir/usr/bin/denial-oobe"
+    install -Dm755 "target/$target/release/denial-oobe-service" "$pkgdir/usr/bin/denial-oobe-service"
     install -Dm644 greeters/oobe-service/packaging/denial-oobe-service.service \
         "$pkgdir/usr/lib/systemd/system/denial-oobe-service.service"
     install -Dm644 greeters/oobe-service/packaging/org.denialwm.Oobe1.service \

@@ -126,6 +126,12 @@ QEMU_ARCHES: dict[Arch, str] = {
     "armv7h": "arm",
 }
 
+RUST_TARGETS: dict[Arch, str] = {
+    "x86_64": "x86_64-unknown-linux-gnu",
+    "aarch64": "aarch64-unknown-linux-gnu",
+    "armv7h": "armv7-unknown-linux-gnueabihf",
+}
+
 QEMU_BINFMT_PKGS = ["qemu-user-static-bin", "binfmt-qemu-static"]
 CROSSDIRECT_PKGS = ["crossdirect"] + QEMU_BINFMT_PKGS
 

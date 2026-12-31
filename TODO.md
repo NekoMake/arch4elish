@@ -2,6 +2,13 @@
 
 > 更新: 2026-12-27（发布 v2026.12.27）。设备已迁移到 **kShim + UEFI 双系统**（Android 活动槽 A 合体 boot，Linux 内核 `7.3.8-NekoMake-ysarch-20261226`，Denial + GDM 51.2）；当前默认通过请求页在 Android 与 UEFI/Linux 间切换。旧 B 槽 `aboot.img` 方案已被替换。
 
+## 2026-12-31 构建加速：denial-oobe 改为 Rust 交叉编译
+
+- [x] **kupfer `_mode=cross` 补齐 Rust 交叉编译环境**：`kupferbootstrap/src/kupferbootstrap/constants.py` 增加 `RUST_TARGETS`；`packages/build.py` 在 cross 模式导出 `PKG_CONFIG_SYSROOT_DIR`/`PKG_CONFIG_LIBDIR`/`PKG_CONFIG_ALLOW_CROSS`、`CARGO_BUILD_TARGET`、`CARGO_TARGET_<TRIPLE>_LINKER`/`RUSTFLAGS`（`--sysroot=/chroots/<target>`、目标库搜索与 `-rpath-link`）及 `CC/CXX/AR/CFLAGS/CXXFLAGS_<target>`，并从目标 chroot 同步 `usr/lib/rustlib/<triple>` 到原生 chroot（两边 `rust` 上游版本不一致时明确报错）。
+- [x] **`denial-oobe` 改为 `_mode=cross`（`pkgrel=4`）**：`pkgbuilds/gnome_mobile/denial-oobe/PKGBUILD` 保持 `RUST_FONTCONFIG_DLOPEN=1`，按 `CARGO_BUILD_TARGET` 安装 `target/<triple>/release/{denial-oobe,denial-oobe-service}`。
+- 验证（主机 x86_64，无设备操作；未在设备验证）：`rsync -a --exclude='.git' ./pkgbuilds/ ~/.cache/kupfer/pkgbuilds/` 后执行 `kupferbootstrap packages build --arch aarch64 --force gnome_mobile/denial-oobe`，`cargo build` 2m17s（总命令 7m25s，含 `clean_mode=true` 重置 chroot 与安装依赖），对比此前 qemu `_mode=host` 约 49 分钟；产物 `denial-oobe-0.1.0-4-aarch64.pkg.tar.xz`（SHA256 `430e7dcdd4df65ed97b483f64c545a1eeee9422a800419c382bf498727f38097`），aarch64 ELF、已 strip、动态依赖 `libxkbcommon.so.0`/`libgcc_s.so.1`/`libm.so.6`/`libc.so.6`/`ld-linux-aarch64.so.1`，最大 `GLIBC` 需求 `2.43`；在 `qemu-aarch64-static` + `QEMU_LD_PREFIX=build_aarch64` 下两个二进制 `--help` 正常。两个 chroot 的 `rust` 均为 `1:1.101.0-1`。`makepkg` 的 x86_64 `strip` 无法识别 aarch64 会打印警告，但二进制已由 rustc `strip=symbols` 去除符号。
+- 注意：`clean_mode=true` 每次构建都会重置 chroot，频繁重建可在本机配置改 `build.clean_mode=false` 复用 chroot；并发运行多个 `kupferbootstrap packages build` 会互相重置共享 chroot。`denial-oobe 0.1.0-4` 尚未替换设备/镜像中的 `0.1.0-3`，也尚未重跑完整 `image build`。
+
 ## 2026-12-31 Linux 原厂快充曲线移植（内核 7.3.8-4，已实机验证 MiPPS/尾段）
 
 - [x] **移植原厂 k81 充电曲线到 Linux 内核**：基于 Android 原厂 DTBO/FDT 与 `xiaomi-elish-kernel`（`elish-r-oss` `52a2f1808`）只读分析，新增 `0039-power-elish-smb5-fv-recharge-iterm.patch`（SMB5 非 FFC 4.45 V 浮充、4.40 V 复充、180 mA 截止、FCC 8 A 钳位、可写 FV/FCC 属性）与 `0040-power-elish-k81-charge-profile.patch`（SC8551 管理器 k81 电压阶梯、JEITA 温区与滞回、4.48 V FFC、CV taper 2.4 A 退出、双泵阈值、极端温度停充、双电量计低温取较冷电芯）；详见 `docs/hardware.md`。未移植原厂 16 档 PPS 热表；7.3.8 基线已含内核态 MiPPS 认证（`CONFIG_TYPEC_TCPM_XIAOMI_MIPPS=y`），`batterysecret` 默认不打包。
