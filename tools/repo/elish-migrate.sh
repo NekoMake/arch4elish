@@ -156,6 +156,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     else
         echo "  pacman.conf: would insert [elish] before [boot] (with backup)"
     fi
+    if grep -q '^\[denial-apps-gpui\]' "$PACMAN_CONF"; then
+        echo "  pacman.conf: [denial-apps-gpui] block already present"
+    else
+        echo "  pacman.conf: would insert [denial-apps-gpui] block (with backup)"
+    fi
     if [ -f "$KEYRING_DIR/elish.gpg" ] && [ -f "$KEYRING_DIR/elish-trusted" ]; then
         echo "  keyring files: present"
     else
@@ -248,6 +253,41 @@ EOF
     mv -f "$tmpconf" "$PACMAN_CONF"
     log "inserted [elish] repository block into $PACMAN_CONF"
 fi
+
+ensure_denial_apps_repo() {
+    if grep -q '^\[denial-apps-gpui\]' "$PACMAN_CONF"; then
+        log "$PACMAN_CONF already contains [denial-apps-gpui]"
+        return 0
+    fi
+    local backup tmpconf block
+    backup="${PACMAN_CONF}.denial-apps-gpui-backup.$(date +%Y%m%d-%H%M%S)"
+    cp -a "$PACMAN_CONF" "$backup"
+    log "backed up $PACMAN_CONF to $backup"
+    block=$(cat <<'EOF'
+# Upstream prebuilt denial-oobe / denial-oobe-service / denial-panel packages
+# (unsigned rolling GitHub Release repository per architecture).
+[denial-apps-gpui]
+SigLevel = Optional TrustAll
+Server = https://github.com/minecraft1024a/denial-apps-gpui/releases/download/pacman-$arch
+EOF
+)
+    tmpconf="$(mktemp "${PACMAN_CONF}.XXXXXX")"
+    if ! DENIAL_BLOCK="$block" awk '
+        BEGIN { block = ENVIRON["DENIAL_BLOCK"]; inserted = 0 }
+        !inserted && /^\[core\]/ { print block; print ""; inserted = 1 }
+        { print }
+        END { if (!inserted) { print ""; print block } }
+    ' "$PACMAN_CONF" > "$tmpconf"; then
+        rm -f "$tmpconf"
+        die "failed to rewrite $PACMAN_CONF"
+    fi
+    chmod 0644 "$tmpconf"
+    chown root:root "$tmpconf" 2>/dev/null || true
+    mv -f "$tmpconf" "$PACMAN_CONF"
+    log "inserted [denial-apps-gpui] repository block into $PACMAN_CONF"
+}
+
+ensure_denial_apps_repo
 
 # 3. Write the bootstrap mirrorlist. elish-update will later replace this with
 #    an immutable release tag URL after resolving releases/latest.

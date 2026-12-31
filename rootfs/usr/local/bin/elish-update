@@ -4,11 +4,14 @@
 # The [elish] repository is hosted as immutable GitHub Releases
 # (tags elish-repo-YYYY.MM.DD). This script resolves the latest tag via the
 # releases/latest redirect (no GitHub API), atomically rewrites the mirrorlist,
-# ensures the elish keyring is trusted, migrates the retired same-name audio
-# overrides, preflights the full transaction, and only then upgrades.
+# ensures the elish keyring is trusted, adds the upstream [denial-apps-gpui]
+# repository block to older /etc/pacman.conf files, migrates the retired
+# same-name audio overrides, preflights the full transaction, and only then
+# upgrades.
 set -euo pipefail
 
 REPO="NekoMake/arch4elish"
+PACMAN_CONF="/etc/pacman.conf"
 MIRRORLIST="/etc/pacman.d/elish-mirrorlist"
 KEYRING_DIR="/usr/share/pacman/keyrings"
 LOG="/var/log/elish-update.log"
@@ -96,14 +99,48 @@ run_logged() {
     return "${PIPESTATUS[0]}"
 }
 
+ensure_denial_apps_repo() {
+    if grep -q '^\[denial-apps-gpui\]' "$PACMAN_CONF"; then
+        return 0
+    fi
+    local backup tmpconf block
+    backup="${PACMAN_CONF}.denial-apps-gpui-backup.$(date +%Y%m%d-%H%M%S)"
+    cp -a "$PACMAN_CONF" "$backup"
+    log "backed up $PACMAN_CONF to $backup"
+    block=$(cat <<'EOF'
+# Upstream prebuilt denial-oobe / denial-oobe-service / denial-panel packages
+# (unsigned rolling GitHub Release repository per architecture).
+[denial-apps-gpui]
+SigLevel = Optional TrustAll
+Server = https://github.com/minecraft1024a/denial-apps-gpui/releases/download/pacman-$arch
+EOF
+)
+    tmpconf="$(mktemp "${PACMAN_CONF}.XXXXXX")"
+    if ! DENIAL_BLOCK="$block" awk '
+        BEGIN { block = ENVIRON["DENIAL_BLOCK"]; inserted = 0 }
+        !inserted && /^\[core\]/ { print block; print ""; inserted = 1 }
+        { print }
+        END { if (!inserted) { print ""; print block } }
+    ' "$PACMAN_CONF" > "$tmpconf"; then
+        rm -f "$tmpconf"
+        log "failed to rewrite $PACMAN_CONF; no changes applied"
+        return 1
+    fi
+    chmod 0644 "$tmpconf"
+    chown root:root "$tmpconf" 2>/dev/null || true
+    mv -f "$tmpconf" "$PACMAN_CONF"
+    log "inserted [denial-apps-gpui] repository block into $PACMAN_CONF"
+}
+
 if [ ! -f "$KEYRING_DIR/elish.gpg" ] || [ ! -f "$KEYRING_DIR/elish-trusted" ]; then
     echo "elish-update: elish keyring files missing under $KEYRING_DIR" >&2
     exit 1
 fi
-if ! grep -q '^\[elish\]' /etc/pacman.conf; then
-    echo "elish-update: /etc/pacman.conf has no [elish] repository block; deploy rootfs/etc/pacman.conf or add it first" >&2
+if ! grep -q '^\[elish\]' "$PACMAN_CONF"; then
+    echo "elish-update: $PACMAN_CONF has no [elish] repository block; deploy rootfs/etc/pacman.conf or add it first" >&2
     exit 1
 fi
+ensure_denial_apps_repo || exit 1
 if [ ! -d /etc/pacman.d/gnupg ]; then
     log "initializing pacman keyring"
     pacman-key --init >>"$LOG" 2>&1
