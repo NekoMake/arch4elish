@@ -11,7 +11,7 @@ from kupferbootstrap.constants import (
     CROSSDIRECT_PKGS,
     CHROOT_PATHS,
 )
-from kupferbootstrap.distro.distro import get_kupfer_local
+from kupferbootstrap.distro.distro import get_kupfer_local, get_kupfer_repos
 from kupferbootstrap.exec.cmd import run_root_cmd
 from kupferbootstrap.exec.file import (
     makedir,
@@ -223,7 +223,7 @@ def get_build_chroot(
     name = build_chroot_name(arch)
     if "extra_repos" in kwargs:
         raise Exception("extra_repos!")
-    repos = get_kupfer_local(arch).repos if add_kupfer_repos else {}
+    repos = get_kupfer_repos(arch) if add_kupfer_repos else {}
     args = dict(arch=arch)
     chroot = get_chroot(
         name,

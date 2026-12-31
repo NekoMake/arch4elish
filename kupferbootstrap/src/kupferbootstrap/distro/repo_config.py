@@ -46,6 +46,7 @@ class BaseDistroRepo(AbstrRepoConfig):
 class RepoConfig(AbstrRepoConfig):
     remote_url: Optional[Union[str, dict[Arch, str]]]
     local_only: Optional[bool]
+    remote_only: Optional[bool]
 
 
 class BaseDistro(DictScheme):

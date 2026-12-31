@@ -6,7 +6,7 @@ from typing import ClassVar, Optional, cast
 from kupferbootstrap.config.state import config
 from kupferbootstrap.constants import Arch, BASE_PACKAGES
 from kupferbootstrap.distro.repo import RepoInfo
-from kupferbootstrap.distro.distro import get_kupfer_local, get_kupfer_https
+from kupferbootstrap.distro.distro import get_kupfer_repos
 from kupferbootstrap.exec.file import get_temp_dir, makedir, root_makedir
 from kupferbootstrap.utils import check_findmnt
 
@@ -84,11 +84,9 @@ def get_device_chroot(
     **kwargs,
 ) -> DeviceChroot:
     name = f"rootfs_{device}-{flavour}"
-    repos: dict[str, RepoInfo] = dict(
-        get_kupfer_local(arch).repos
-        if use_local_repos
-        else get_kupfer_https(arch).repos
-    )  # type: ignore
+    repos: dict[str, RepoInfo] = get_kupfer_repos(
+        arch, use_local=use_local_repos
+    )
 
     repos.update(extra_repos or {})
 

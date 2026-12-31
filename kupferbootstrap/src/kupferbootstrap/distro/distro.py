@@ -168,6 +168,8 @@ def get_kupfer_repo_names(local) -> list[str]:
     configs = get_repo_config()
     results = []
     for repo, repo_config in configs.repos.items():
+        if local and repo_config.get("remote_only"):
+            continue
         if not local and repo_config.local_only:
             continue
         results.append(repo)
@@ -256,6 +258,8 @@ def get_kupfer_distro(
         cls = LocalDistro
         repos = {}
         for name, repo in repo_config.repos.items():
+            if repo.get("remote_only"):
+                continue
             repo = repo.copy()
             repo.remote_url = default_url
             repos[name] = get_RepoInfo(arch, repo, default_url)
@@ -305,3 +309,15 @@ def get_kupfer_local(
     d = get_kupfer_distro(arch, location=location, scan=scan)
     assert isinstance(d, LocalDistro)
     return d
+
+
+def get_kupfer_repos(arch: Arch, use_local: bool = True) -> dict[str, RepoInfo]:
+    """Repos for a chroot: local mirrors plus remote_only repos from HTTPS."""
+    https = get_kupfer_https(arch)
+    if not use_local:
+        return dict(https.repos)
+    repos = dict(get_kupfer_local(arch).repos)
+    for name, conf in get_repo_config().repos.items():
+        if conf.get("remote_only") and name in https.repos:
+            repos[name] = https.repos[name]
+    return repos
