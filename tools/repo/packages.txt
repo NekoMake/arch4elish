@@ -21,7 +21,6 @@ device/rmtfs-git
 device/tqftpserv-git
 # firmware/sm8250-xiaomi-elish is local-only: it embeds device-extracted
 # fpcenu.* TA files and must not be published to GitHub Releases.
-gnome_mobile/denial-oobe
 gnome_mobile/elish-oobe
 gnome_mobile/flavour-denial
 linux/sm8250

@@ -5,14 +5,15 @@
 _mode=cross
 _nodeps=true
 pkgname=elish-oobe
-pkgdesc="First-boot OOBE stack for elish (denial-oobe + greetd + sway)"
+pkgdesc="First-boot OOBE stack for elish (upstream denial-oobe + greetd + sway)"
 pkgver=1.0
-pkgrel=2
+pkgrel=3
 _arches=specific
 arch=('aarch64')
 license=('GPL-3.0-or-later')
 depends=(
     denial-oobe
+    denial-oobe-service
     greetd
     sway
     elish-desktop

@@ -6,7 +6,7 @@
 set -u
 
 have_oobe=0
-for pkg in elish-oobe denial-oobe greetd sway; do
+for pkg in elish-oobe denial-oobe denial-oobe-service greetd sway; do
     if pacman -Qq "$pkg" >/dev/null 2>&1; then
         have_oobe=1
         break
@@ -38,7 +38,7 @@ rm -f /usr/local/bin/elish-greeter-session \
 
 # Remove the OOBE stack. Remove each package separately so a package that
 # another package still depends on cannot block removal of the rest.
-for pkg in elish-oobe denial-oobe greetd sway; do
+for pkg in elish-oobe denial-oobe denial-oobe-service greetd sway; do
     pacman -Qq "$pkg" >/dev/null 2>&1 || continue
     pacman -Rns --noconfirm "$pkg" || true
 done

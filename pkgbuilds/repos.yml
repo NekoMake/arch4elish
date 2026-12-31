@@ -35,6 +35,14 @@ repos:
     remote_url: https://packages.denialwm.org/arch/$arch
     options:
       SigLevel: Never
+  denial-apps-gpui:
+    # Upstream prebuilt denial-oobe / denial-oobe-service / denial-panel
+    # packages. Always use the remote GitHub Release repository directly so
+    # the image never compiles OOBE locally.
+    remote_only: true
+    remote_url: https://github.com/minecraft1024a/denial-apps-gpui/releases/download/pacman-$arch
+    options:
+      SigLevel: Optional TrustAll
 base_distros:
   x86_64:
     remote_url: https://mirrors.tuna.tsinghua.edu.cn/archlinux/$repo/os/$arch
