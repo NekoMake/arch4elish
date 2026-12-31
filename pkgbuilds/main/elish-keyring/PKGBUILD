@@ -1,0 +1,27 @@
+# Public signing key for the immutable [elish] package repository.
+_mode=cross
+_nodeps=true
+pkgname=elish-keyring
+pkgdesc="GPG keyring for the arch4elish signed package repository"
+pkgver=2026.12.31
+pkgrel=1
+_arches=specific
+arch=(any)
+license=(GPL-3.0-or-later)
+depends=(pacman)
+source=(
+    elish.gpg
+    elish-trusted
+)
+sha256sums=(
+    'def2e747e978bdc1ebf49cdfd77ba24ef669d0a9405a7e7728cf0e6044a4128e'
+    'd62afe9f69c72acc0ad460cf8bc683d42e68e3ce3274f0f49c0ecc2d490e9106'
+)
+install=elish-keyring.install
+
+package() {
+    install -Dm644 "$srcdir/elish.gpg" \
+        "$pkgdir/usr/share/pacman/keyrings/elish.gpg"
+    install -Dm644 "$srcdir/elish-trusted" \
+        "$pkgdir/usr/share/pacman/keyrings/elish-trusted"
+}

@@ -1,0 +1,12 @@
+post_install() {
+    if [ -x /usr/bin/pacman-key ]; then
+        if [ ! -d /etc/pacman.d/gnupg ]; then
+            /usr/bin/pacman-key --init
+        fi
+        /usr/bin/pacman-key --populate elish
+    fi
+}
+
+post_upgrade() {
+    post_install
+}

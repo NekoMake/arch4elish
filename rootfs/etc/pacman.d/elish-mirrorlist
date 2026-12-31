@@ -1,0 +1,4 @@
+# Managed by elish-update. The updater pins this to an immutable
+# elish-repo-YYYY.MM.DD GitHub Release tag; latest/download is only the
+# bootstrap fallback before the first run.
+Server = https://github.com/NekoMake/arch4elish/releases/latest/download

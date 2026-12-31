@@ -1,0 +1,48 @@
+# Explicit allowlist of pkgbase paths published to the signed [elish] repo.
+# One path per line, relative to pkgbuilds/. Comments and blank lines are ignored.
+#
+# Runtime stack installed on Xiaomi Pad 5 Pro (elish). Obsolete/experimental
+# packages in pkgbuilds/ (other SoCs, old GNOME mobile flavours, makedep-only
+# helpers, old overrides) are intentionally not published.
+boot/android-bootimg-updater
+boot/android-common
+boot/meta-qbootctl
+boot/mkinitcpio-busybox
+boot/mkinitcpio-kupfer
+boot/mkinitcpio-kupfer-hooks
+boot/qbootctl
+device/device-sm8250-common
+device/device-sm8250-xiaomi-elish
+device/elish-boot-splash
+device/pd-mapper-git
+device/qrtr-git
+device/reboot-mode
+device/rmtfs-git
+device/tqftpserv-git
+# firmware/sm8250-xiaomi-elish is local-only: it embeds device-extracted
+# fpcenu.* TA files and must not be published to GitHub Releases.
+gnome_mobile/denial-oobe
+gnome_mobile/elish-oobe
+gnome_mobile/flavour-denial
+linux/sm8250
+main/base-kupfer
+main/kupfer-config
+main/libfprint-goodixqsee
+main/qsee-supplicant
+main/unudhcpd
+main/usb-tethering
+main/pipewire-elish-pulse
+main/wireplumber-elish-mixer
+main/libpulse-elish-preload
+main/elish-keyring
+main/elish-meta
+main/elish-base-config
+main/elish-boot
+main/elish-charge-control
+main/elish-display-color
+main/elish-sensors
+main/elish-fingerprint
+main/elish-network
+main/elish-clock
+main/elish-desktop
+main/elish-update

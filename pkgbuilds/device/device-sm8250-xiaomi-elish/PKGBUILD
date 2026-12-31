@@ -9,7 +9,7 @@ pkgname=(
     device-sm8250-xiaomi-elish-csot-fpc
 )
 pkgver=0.1
-pkgrel=7
+pkgrel=8
 _arches=specific
 arch=(aarch64)
 license=(MIT)
@@ -33,6 +33,7 @@ package_device-sm8250-xiaomi-elish-common() {
         device-sm8250-common
         firmware-sm8250-xiaomi-elish
         meta-qbootctl
+        elish-meta
         fprintd
         libfprint-goodixqsee
         qsee-supplicant

@@ -1,0 +1,174 @@
+#!/usr/bin/bash
+# Update the arch4elish signed package repository and run a full system upgrade.
+#
+# The [elish] repository is hosted as immutable GitHub Releases
+# (tags elish-repo-YYYY.MM.DD). This script resolves the latest tag via the
+# releases/latest redirect (no GitHub API), atomically rewrites the mirrorlist,
+# ensures the elish keyring is trusted, migrates the retired same-name audio
+# overrides, preflights the full transaction, and only then upgrades.
+set -euo pipefail
+
+REPO="NekoMake/arch4elish"
+MIRRORLIST="/etc/pacman.d/elish-mirrorlist"
+KEYRING_DIR="/usr/share/pacman/keyrings"
+LOG="/var/log/elish-update.log"
+TAG=""
+CHECK_ONLY=0
+NO_UPGRADE=0
+
+usage() {
+    cat <<'USAGE'
+Usage: sudo elish-update [OPTIONS]
+
+Resolve the latest immutable elish-repo-* GitHub Release tag, pin
+/etc/pacman.d/elish-mirrorlist to it, verify the signed [elish] database and
+packages, preflight the full upgrade, then run pacman -Su.
+
+Options:
+  --tag TAG      Use an explicit release tag instead of releases/latest.
+  --check        Resolve and print the latest tag, then exit.
+  --no-upgrade   Update mirrorlist/keyring only; do not run pacman.
+  -h, --help     Show this help.
+USAGE
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --tag)
+            [ "$#" -ge 2 ] || { echo "elish-update: --tag needs a value" >&2; exit 2; }
+            TAG="$2"; shift 2 ;;
+        --check) CHECK_ONLY=1; shift ;;
+        --no-upgrade) NO_UPGRADE=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "elish-update: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+validate_tag() {
+    case "$1" in
+        elish-repo-*) ;;
+        *) echo "elish-update: refusing unexpected release tag: $1" >&2; exit 1 ;;
+    esac
+    if ! printf '%s\n' "$1" | grep -Eq '^elish-repo-[A-Za-z0-9._-]+$'; then
+        echo "elish-update: invalid release tag: $1" >&2
+        exit 1
+    fi
+}
+
+resolve_latest_tag() {
+    local url
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "elish-update: curl is required" >&2
+        exit 1
+    fi
+    url="$(curl -fsSIL -o /dev/null -w '%{url_effective}' \
+        "https://github.com/${REPO}/releases/latest")"
+    case "$url" in
+        */releases/tag/*) printf '%s\n' "${url##*/}" ;;
+        *)
+            echo "elish-update: could not resolve latest release tag from $url" >&2
+            exit 1 ;;
+    esac
+}
+
+if [ -z "$TAG" ]; then
+    TAG="$(resolve_latest_tag)"
+fi
+validate_tag "$TAG"
+
+if [ "$CHECK_ONLY" = 1 ]; then
+    printf '%s\n' "$TAG"
+    exit 0
+fi
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "elish-update: must be run as root (use sudo)" >&2
+    exit 1
+fi
+
+mkdir -p "$(dirname "$LOG")"
+touch "$LOG"
+log() {
+    printf '%s elish-update: %s\n' "$(date -Is)" "$*" | tee -a "$LOG"
+}
+run_logged() {
+    "$@" 2>&1 | tee -a "$LOG"
+    return "${PIPESTATUS[0]}"
+}
+
+if [ ! -f "$KEYRING_DIR/elish.gpg" ] || [ ! -f "$KEYRING_DIR/elish-trusted" ]; then
+    echo "elish-update: elish keyring files missing under $KEYRING_DIR" >&2
+    exit 1
+fi
+if ! grep -q '^\[elish\]' /etc/pacman.conf; then
+    echo "elish-update: /etc/pacman.conf has no [elish] repository block; deploy rootfs/etc/pacman.conf or add it first" >&2
+    exit 1
+fi
+if [ ! -d /etc/pacman.d/gnupg ]; then
+    log "initializing pacman keyring"
+    pacman-key --init >>"$LOG" 2>&1
+fi
+fpr="$(awk -F: 'NF { print $1; exit }' "$KEYRING_DIR/elish-trusted")"
+if [ -z "$fpr" ] || ! pacman-key --list-keys "$fpr" >/dev/null 2>&1; then
+    log "populating elish keyring"
+    run_logged pacman-key --populate elish
+fi
+
+log "pinning elish mirrorlist to immutable release $TAG"
+tmp="$(mktemp /etc/pacman.d/.elish-mirrorlist.XXXXXX)"
+cleanup() { rm -f "$tmp"; }
+trap cleanup EXIT
+cat >"$tmp" <<EOF
+# Managed by elish-update; pinned to immutable release tag.
+Server = https://github.com/${REPO}/releases/download/${TAG}
+EOF
+chmod 0644 "$tmp"
+mv -f "$tmp" "$MIRRORLIST"
+trap - EXIT
+
+if [ "$NO_UPGRADE" = 1 ]; then
+    log "mirrorlist updated; --no-upgrade requested"
+    exit 0
+fi
+
+log "refreshing sync databases"
+run_logged pacman -Sy --noconfirm
+
+# Retired same-name audio overrides had higher pkgrel than upstream
+# (pipewire-pulse 1:1.6.12-4, wireplumber 0.5.21-3, libpulse ...-5). The new
+# plugin packages pin the exact upstream versions, so downgrade those three
+# explicitly before the full transaction.
+legacy=()
+for pkg in pipewire-pulse wireplumber libpulse; do
+    if ! pacman -Q "$pkg" >/dev/null 2>&1; then
+        continue
+    fi
+    local_ver="$(LC_ALL=C pacman -Q "$pkg" | awk '{print $2}')"
+    sync_ver="$(LC_ALL=C pacman -Si "$pkg" 2>/dev/null | awk -F': ' '/^Version/{print $2; exit}')"
+    if [ -n "$sync_ver" ] && [ "$local_ver" != "$sync_ver" ] &&
+       [ "$(vercmp "$local_ver" "$sync_ver")" -gt 0 ]; then
+        legacy+=("$pkg")
+    fi
+done
+if [ "${#legacy[@]}" -gt 0 ]; then
+    log "including retired audio override downgrades in the full transaction: ${legacy[*]}"
+fi
+
+# Existing images have rootfs/ overlay files untracked by pacman. On the first
+# migration to component packages, let the packages take ownership of those
+# /etc and /usr paths instead of failing with "exists in filesystem".
+overwrite=()
+if ! pacman -Q elish-meta >/dev/null 2>&1; then
+    log "first component-package migration: allowing packages to replace untracked rootfs files under /etc and /usr"
+    overwrite=(--overwrite '/etc/*' --overwrite '/usr/*')
+fi
+
+log "preflighting full upgrade (pacman -Su --print ${legacy[*]:-})"
+if ! run_logged pacman -Su --print "${overwrite[@]}" "${legacy[@]}"; then
+    log "preflight failed; no packages upgraded. Fix the reported dependency/ABI issue and retry."
+    exit 1
+fi
+
+log "applying full upgrade (pacman -Su)"
+run_logged pacman -Su --noconfirm "${overwrite[@]}" "${legacy[@]}"
+log "upgrade complete; package cache retained for rollback"

@@ -1,13 +1,13 @@
 # Maintainer: local arch4elish packaging
-# Meta package for the first-boot OOBE stack on elish. It is included via
-# profiles.default.pkgs_include (not flavour-denial, so the packages can be
-# removed after OOBE without breaking the desktop flavour).
+# First-boot OOBE stack on elish. It is included via profiles.default.pkgs_include
+# (not flavour-denial, so the package can be removed after OOBE without breaking
+# the desktop flavour). Its rootfs files are synced by tools/rootfs/sync-package.py.
 _mode=cross
 _nodeps=true
 pkgname=elish-oobe
 pkgdesc="First-boot OOBE stack for elish (denial-oobe + greetd + sway)"
 pkgver=1.0
-pkgrel=1
+pkgrel=2
 _arches=specific
 arch=('aarch64')
 license=('GPL-3.0-or-later')
@@ -15,4 +15,15 @@ depends=(
     denial-oobe
     greetd
     sway
+    elish-desktop
 )
+source=()
+sha256sums=()
+
+package() {
+    [ -d "$startdir/files" ] || {
+        echo "missing $startdir/files; run tools/rootfs/sync-package.py" >&2
+        return 1
+    }
+    cp -a --no-preserve=ownership "$startdir/files/." "$pkgdir/"
+}

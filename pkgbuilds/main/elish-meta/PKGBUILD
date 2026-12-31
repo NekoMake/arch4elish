@@ -1,0 +1,33 @@
+# Runtime metapackage for the arch4elish component stack (excluding the
+# removable first-boot elish-oobe package).
+_mode=cross
+_nodeps=true
+pkgname=elish-meta
+pkgdesc="Meta package for the arch4elish component packages and audio plugins"
+pkgver=1.0
+pkgrel=1
+_arches=specific
+arch=(aarch64)
+license=(GPL-3.0-or-later)
+depends=(
+    elish-base-config
+    elish-boot
+    elish-charge-control
+    elish-display-color
+    elish-sensors
+    elish-fingerprint
+    elish-network
+    elish-clock
+    elish-desktop
+    elish-update
+    elish-keyring
+    pipewire-elish-pulse
+    wireplumber-elish-mixer
+    libpulse-elish-preload
+)
+source=()
+sha256sums=()
+
+package() {
+    :
+}
