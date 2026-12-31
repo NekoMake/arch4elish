@@ -21,16 +21,27 @@ OOBE 通过 root D-Bus 服务 `org.denialwm.Oobe1`（`denial-oobe-service`）创
 不直接启动桌面会话。
 
 创建普通用户后，`elish-display-manager` 在交给 GDM 前调用
-`/usr/local/bin/elish-oobe-cleanup`：卸载 `elish-oobe`、`denial-oobe`、`greetd`、`sway`，
+`/usr/local/bin/elish-oobe-cleanup`：卸载 `elish-oobe`、`denial-oobe`、
+`denial-oobe-service`、`greetd`、`sway`，
 删除 `greeter` 用户/家目录、`/etc/greetd`、`/etc/denial-oobe`、`/etc/sway/oobe.conf`、
 OOBE 专用 polkit/sysusers/tmpfiles 与 helper 脚本，然后 `exec /usr/bin/gdm`。
 GDM 会话列表不再出现 Sway；`/etc/tmpfiles.d/elish-wayland-sessions.conf` 额外保留
 `sway.desktop` 隐藏兜底（即使卸载失败也不会在 GDM 中显示）。OOBE 栈由
 `pkgbuilds/gnome_mobile/elish-oobe` 元包承载，不列入 `flavour-denial` 依赖；
-`denial-oobe` 是本项目自有的首启向导（源码在作者个人仓库
-[minecraft1024a/denial-apps-gpui](https://github.com/minecraft1024a/denial-apps-gpui)），
-由 `pkgbuilds/gnome_mobile/denial-oobe` 从固定提交
-`506a3c5923e0ef3b9b7ffbe2e61c9b4a811fb58e` 源码构建，不提交预编译二进制。
+`denial-oobe` 与 `denial-oobe-service` 是作者个人仓库
+[minecraft1024a/denial-apps-gpui](https://github.com/minecraft1024a/denial-apps-gpui)
+在 GitHub Actions 中构建的预编译包，**不再在 arch4elish 本地编译**。镜像与设备
+通过 `/etc/pacman.conf` 的未签名 `[denial-apps-gpui]` 仓库直接安装/更新：
+
+```ini
+[denial-apps-gpui]
+SigLevel = Optional TrustAll
+Server = https://github.com/minecraft1024a/denial-apps-gpui/releases/download/pacman-$arch
+```
+
+`pkgbuilds/repos.yml` 中该仓库标记为 `remote_only: true`，kupferbootstrap 在
+构建 chroot/镜像时直接使用远程 URL，不要求本地先编译或缓存这三个包；旧的本地
+`pkgbuilds/gnome_mobile/denial-oobe` 与 `[elish]` 白名单条目已删除。
 当前 `/etc/denial-oobe/config.toml` 保持 `steps.updates = false`（暂不启用更新步骤）。
 
 **已知限制**：OOBE 仍在快速迭代（账号名/显示名说明、密码明文切换等 UI 才刚补齐），

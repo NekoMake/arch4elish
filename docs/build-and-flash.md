@@ -157,7 +157,7 @@ pkgs_exclude = ["elish-boot-splash"]
   刷错面板（CSOT/BOE）会黑屏；FPC/Goodix 选错则指纹不可用。
 - `flavour = "denial"` 使用本仓库的 `pkgbuilds/gnome_mobile/flavour-denial`（stock gnome-shell/mutter/gdm + denial + vulkan-freedreno，不含 mobile 包）。
 - `skip_create_user = true` 不在镜像里预创建普通用户；首次启动由 `denial-oobe` 引导创建账户，并设置默认 shell 与 dotfiles。`username`/`password` 此时仅作为构建配置占位，不再是默认登录凭据。
-- `elish-oobe` 元包依赖 `denial-oobe`、`greetd`、`sway` 与 `elish-desktop`，只在首启 OOBE 期间使用；创建首用户后 `elish-oobe-cleanup` 会卸载这组包并清理 greeter 配置，随后由 GDM 接管登录。OOBE 栈不放在 `flavour-denial` 依赖里，避免卸载后桌面 flavour 依赖破损。
+- `elish-oobe` 元包依赖 `denial-oobe`、`denial-oobe-service`、`greetd`、`sway` 与 `elish-desktop`，只在首启 OOBE 期间使用；`denial-oobe`/`denial-oobe-service` 来自上游预编译 `[denial-apps-gpui]` 仓库（`https://github.com/minecraft1024a/denial-apps-gpui/releases/download/pacman-$arch`，`repos.yml` 标记 `remote_only: true`，不在本地编译），`rootfs/etc/pacman.conf` 同时写入该仓库供设备更新。创建首用户后 `elish-oobe-cleanup` 会卸载这组包（含 `denial-oobe-service`）并清理 greeter 配置，随后由 GDM 接管登录。OOBE 栈不放在 `flavour-denial` 依赖里，避免卸载后桌面 flavour 依赖破损。
 - `device-sm8250-xiaomi-elish-common` 依赖 `elish-meta`，由它拉入从 `rootfs/` 拆分出的组件包（`elish-base-config`、`elish-boot`、`elish-charge-control`、`elish-display-color`、`elish-sensors`、`elish-fingerprint`、`elish-network`、`elish-clock`、`elish-desktop`、`elish-update`、`elish-keyring`）以及三个音频插件包。组件包的 `files/` 构建输入由 `tools/rootfs/sync-package.py` 从 `rootfs/` 同步（未跟踪，需 rsync 到 kupfer 缓存）；私有 `rootfs/usr/share/qcom/`、字体与历史预编译二进制仍只通过 rootfs 覆盖层提供。
 - `pkgs_include = ["elish-boot-splash", "elish-oobe"]` 让默认构建带 Plymouth 开机动画与首启 OOBE；`nosplash` profile 继承 default 但排除 `elish-boot-splash`。详见 [BOOT-SPLASH.md](../BOOT-SPLASH.md) 与 [desktop.md](desktop.md)。
 

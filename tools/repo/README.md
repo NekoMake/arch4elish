@@ -94,7 +94,7 @@ tools/repo/release.sh --tag elish-repo-2026.12.31
 ```
 
 不传 `PKGBASE...` 时等价于构建 `tools/repo/packages.txt` 全部包；传路径时只构建
-指定 pkgbase，随后仍会运行 `build-repo.py check` 确认缓存中 45 个白名单包版本齐全。
+指定 pkgbase，随后仍会运行 `build-repo.py check` 确认缓存中 39 个白名单包版本齐全。
 `--dry-run` 仍会在本地生成并校验 `artifacts/elish-repo/`，只是不执行
 `gh release create`；真正发布前建议先跑一次 `--dry-run`。
 
@@ -123,7 +123,9 @@ sudo elish-update --tag elish-repo-2026.12.31
 1. 用 `curl -fsSIL -o /dev/null -w '%{url_effective}' .../releases/latest`
    解析最新标签，避免 GitHub API 限流；只接受 `elish-repo-*`。
 2. 检查 `/usr/share/pacman/keyrings/elish.*`，必要时 `pacman-key --init` /
-   `--populate elish`。
+   `--populate elish`；若 `/etc/pacman.conf` 缺少上游预编译
+   `[denial-apps-gpui]` 仓库块（旧设备），先备份为
+   `/etc/pacman.conf.denial-apps-gpui-backup.<时间>`，再在 `[core]` 前插入该段。
 3. 原子重写 `/etc/pacman.d/elish-mirrorlist`。
 4. `pacman -Sy` 后，把已退役的同名音频覆盖包（`pipewire-pulse`、`wireplumber`、
    `libpulse` 的旧高 `pkgrel` 版本）作为显式目标并入同一次 `pacman -Su` 事务，
@@ -132,6 +134,10 @@ sudo elish-update --tag elish-repo-2026.12.31
 
 上游 ABI 升级导致插件精确版本依赖不满足时，`pacman -Su --print` 会阻止整次
 事务；需先在主机重建并发布插件包，再重试 `elish-update`。
+
+若设备仍运行旧版 `elish-update`（`1.0-1`），第一次执行只会把自身升级到 `1.0-2`，
+不会补 `[denial-apps-gpui]`；再执行一次 `elish-update`（或 `--no-upgrade`）即可
+备份并插入该仓库块。
 
 ### 旧设备迁移到签名仓库与组件包
 
@@ -160,7 +166,8 @@ ssh yishan@<device-ip> 'sudo bash /tmp/elish-migrate.sh'
    `/usr/share/pacman/keyrings/elish.{gpg,trusted}`，必要时 `pacman-key --init`
    和 `pacman-key --populate elish`。
 2. 备份 `/etc/pacman.conf` 为 `/etc/pacman.conf.elish-backup.<时间>`，在 `[boot]`
-   前插入 `[elish]` 段（已存在则跳过），并写 `/etc/pacman.d/elish-mirrorlist`。
+   前插入 `[elish]` 段（已存在则跳过）；若缺少 `[denial-apps-gpui]`，同样备份后
+   在 `[core]` 前插入上游预编译 OOBE 仓库块，并写 `/etc/pacman.d/elish-mirrorlist`。
 3. `pacman -Sy` 后显式把旧同名音频覆盖包降级并入同一次 `pacman -Su --print`
    预检与 `pacman -Su` 事务，目标包含 `elish-meta`；首次迁移附加
    `--overwrite '/etc/*' --overwrite '/usr/*'` 让组件包接管未跟踪 rootfs 文件。
