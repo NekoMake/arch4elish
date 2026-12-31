@@ -1,0 +1,1052 @@
+From: elish <elish@localhost>
+Subject: [PATCH] power: supply: elish: add JEITA knobs and thermal FCC table
+
+Expose the remaining charge-profile policy as independent runtime
+controls and add a 16-level thermal FCC table with an optional
+multi-sensor automatic level:
+
+- JEITA thresholds (jeita_cold_stop/cold_limit/zone2_max/zone3_max/
+  zone4_max), per-zone FCC (jeita_zone1_fcc/zone1_step/zone2_fcc/
+  zone3_fcc/zone4_fcc/zone6_fcc), float voltages (jeita_cool_fv/
+  jeita_warm_fv) and jeita_enable are writable through debugfs with
+  monotonic threshold validation;
+- thermal_fcc_pps holds 16 FCC values (default level 0 = 12.4 A, so
+  it is a no-op until a lower level is selected); writes must contain
+  exactly 16 values within max_fcc_ua and otherwise leave the old table
+  untouched;
+- thermal_auto (default 0), thermal_level (0-15, manual unless auto is
+  on), thermal_temp_table (16 non-decreasing deci-degC thresholds),
+  thermal_hyst and thermal_sensors (up to 8 thermal-zone or "chg_temp"
+  IIO names) implement max-sensor selection with immediate rising
+  transitions and hysteresis on falling transitions; if every sensor
+  is missing it falls back to the battery temperature; the default
+  table follows the stock mi_thermald MONITOR-BAT normal profile
+  (battery 39/40/41/42/43/45/49 C -> system_temp_level
+  3/5/7/9/11/12/14, screen-on targets) and the default sensor is
+  "battery";
+- eff_fcc is min(charge_fcc, step tier, JEITA limit, thermal table
+  entry) and the read-only thermal node reports auto/level/raw_level/
+  hyst/max_temp/fcc plus per-sensor readings and a missing list;
+- DT may seed thermal-fcc-pps-microamp, thermal-temp-table-decidegrees,
+  thermal-hysteresis-decidegrees, thermal-sensor-names and
+  thermal-auto-enable; debugfs writes are runtime-only;
+- every tunable write kicks the regulation work when automatic charging
+  is active.
+
+With thermal_auto=0 and the default table the behaviour is unchanged
+from the previous k81 profile.
+
+---
+--- a/drivers/power/supply/sc8551_cp_manager.c
++++ b/drivers/power/supply/sc8551_cp_manager.c
+@@ -12,8 +12,11 @@
+  * chargers never fight over the same VBUS.
+  */
+ 
++#include <linux/ctype.h>
+ #include <linux/debugfs.h>
+ #include <linux/device.h>
++#include <linux/iio/consumer.h>
++#include <linux/limits.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+@@ -21,6 +24,9 @@
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+ #include <linux/seq_file.h>
++#include <linux/string.h>
++#include <linux/thermal.h>
++#include <linux/uaccess.h>
+ 
+ #include "charger_class.h"
+ 
+@@ -83,6 +89,9 @@
+ #define SC8551_CPM_LOWP_SOC	70
+ #define SC8551_CPM_LOWP_MS	12000
+ #define SC8551_CPM_TOPOFF_DWELL_MS 120000
++#define SC8551_CPM_THERMAL_LEVELS	16
++#define SC8551_CPM_MAX_SENSORS		8
++#define SC8551_CPM_SENSOR_NAME_LEN	20
+ 
+ /* identifies which limit produced eff_fcc_ua (debugfs state) */
+ enum sc8551_cpm_fcc_src {
+@@ -172,6 +181,37 @@
+ 	u32 lowp_mw;
+ 	u32 lowp_soc;
+ 	u32 lowp_ms;
++
++	/* JEITA temperature zones (deci-degC) and derating */
++	bool jeita_enable;
++	int jeita_cold_stop;
++	int jeita_cold_limit;
++	int jeita_zone2_max;
++	int jeita_zone3_max;
++	int jeita_zone4_max;
++	u32 jeita_zone1_fcc_ua;
++	u32 jeita_zone1_step_ua;
++	u32 jeita_zone2_fcc_ua;
++	u32 jeita_zone3_fcc_ua;
++	u32 jeita_zone4_fcc_ua;
++	u32 jeita_zone6_fcc_ua;
++	u32 jeita_cool_fv_uv;
++	u32 jeita_warm_fv_uv;
++
++	/* 16-level thermal FCC table and optional automatic level */
++	u32 thermal_fcc_ua[SC8551_CPM_THERMAL_LEVELS];
++	int thermal_temp_table[SC8551_CPM_THERMAL_LEVELS];
++	int thermal_hyst;
++	int thermal_level;
++	int thermal_raw_level;
++	bool thermal_auto;
++	int thermal_max_temp;
++	bool thermal_sensor_ok[SC8551_CPM_MAX_SENSORS];
++	int thermal_sensor_temp[SC8551_CPM_MAX_SENSORS];
++	char thermal_sensor_names[SC8551_CPM_MAX_SENSORS]
++				 [SC8551_CPM_SENSOR_NAME_LEN];
++	int thermal_sensor_count;
++	struct iio_channel *chg_temp_iio;
+ 	bool slave_cv_off;	/* slave stopped at light CV load */
+ 	/* user charge policy (debugfs) */
+ 	u32 charge_limit;	/* 0 = off, else hold at this SOC */
+@@ -244,15 +284,17 @@
+ static int sc8551_cpm_jeita_raw_zone(struct sc8551_cpm *cpm, int temp)
+ {
+ 	/* Stock k81 profile boundaries are inclusive at each zone end. */
+-	if (temp <= -100)
++	if (!cpm->jeita_enable)
++		return 5;
++	if (temp <= cpm->jeita_cold_stop)
+ 		return 0;
+-	if (temp <= 0)
++	if (temp <= cpm->jeita_cold_limit)
+ 		return 1;
+-	if (temp <= 50)
++	if (temp <= cpm->jeita_zone2_max)
+ 		return 2;
+-	if (temp <= 100)
++	if (temp <= cpm->jeita_zone3_max)
+ 		return 3;
+-	if (temp <= 150)
++	if (temp <= cpm->jeita_zone4_max)
+ 		return 4;
+ 	if (temp < (int)cpm->max_temp)
+ 		return 5;
+@@ -265,13 +307,13 @@
+ {
+ 	switch (zone) {
+ 	case 1:
+-		return 0;
++		return cpm->jeita_cold_limit;
+ 	case 2:
+-		return 50;
++		return cpm->jeita_zone2_max;
+ 	case 3:
+-		return 100;
++		return cpm->jeita_zone3_max;
+ 	case 4:
+-		return 150;
++		return cpm->jeita_zone4_max;
+ 	case 5:
+ 		return cpm->max_temp;
+ 	case 6:
+@@ -314,6 +356,93 @@
+ 	return raw;
+ }
+ 
++static int sc8551_cpm_mc_to_dc(int temp_mc)
++{
++	return temp_mc >= 0 ? (temp_mc + 50) / 100 : (temp_mc - 50) / 100;
++}
++
++static int sc8551_cpm_thermal_sensor_read(struct sc8551_cpm *cpm,
++					  const char *name, int *temp_dc)
++{
++	int val;
++	int ret;
++
++	if (!strcmp(name, "chg_temp")) {
++		if (!cpm->chg_temp_iio)
++			return -ENODEV;
++		ret = iio_read_channel_processed(cpm->chg_temp_iio, &val);
++		if (ret)
++			return ret;
++		*temp_dc = sc8551_cpm_mc_to_dc(val);
++		return 0;
++	}
++
++	{
++		struct thermal_zone_device *tz;
++
++		tz = thermal_zone_get_zone_by_name(name);
++		if (IS_ERR(tz))
++			return PTR_ERR(tz);
++		ret = thermal_zone_get_temp(tz, &val);
++		if (ret)
++			return ret;
++	}
++	*temp_dc = sc8551_cpm_mc_to_dc(val);
++	return 0;
++}
++
++static int sc8551_cpm_thermal_read(struct sc8551_cpm *cpm, int fallback_dc)
++{
++	int i, max_temp = INT_MIN;
++	bool any = false;
++
++	for (i = 0; i < cpm->thermal_sensor_count; i++) {
++		int t;
++
++		if (!sc8551_cpm_thermal_sensor_read(cpm,
++				cpm->thermal_sensor_names[i], &t)) {
++			cpm->thermal_sensor_ok[i] = true;
++			cpm->thermal_sensor_temp[i] = t;
++			if (t > max_temp)
++				max_temp = t;
++			any = true;
++		} else {
++			cpm->thermal_sensor_ok[i] = false;
++			cpm->thermal_sensor_temp[i] = 0;
++		}
++	}
++	if (!any)
++		max_temp = fallback_dc;
++	cpm->thermal_max_temp = max_temp;
++	return max_temp;
++}
++
++static int sc8551_cpm_thermal_raw_level(struct sc8551_cpm *cpm, int temp_dc)
++{
++	int raw = 0, i;
++
++	for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++)
++		if (temp_dc >= cpm->thermal_temp_table[i])
++			raw = i;
++	return raw;
++}
++
++static void sc8551_cpm_thermal_update_level(struct sc8551_cpm *cpm,
++					    int temp_dc)
++{
++	int raw = sc8551_cpm_thermal_raw_level(cpm, temp_dc);
++
++	cpm->thermal_raw_level = raw;
++	if (raw > cpm->thermal_level) {
++		cpm->thermal_level = raw;
++	} else {
++		while (cpm->thermal_level > raw &&
++		       temp_dc <= cpm->thermal_temp_table[cpm->thermal_level] -
++				  cpm->thermal_hyst)
++			cpm->thermal_level--;
++	}
++}
++
+ static void sc8551_cpm_limits_for_zone(struct sc8551_cpm *cpm, int zone,
+ 				       int vbat_uv, u32 *pump_fv_uv,
+ 				       u32 *smb5_fv_uv, u32 *fcc_ua)
+@@ -332,58 +461,60 @@
+ 		return;
+ 	case 1:
+ 		/* coldest active zone: cold step-charge 1 A / 660 mA */
+-		if (vbat_uv >= SC8551_CPM_STEP_MID_UV)
++		if (vbat_uv >= (int)cpm->step_v1_mv * 1000)
+ 			cpm->cold_step_high = true;
+-		else if (vbat_uv < SC8551_CPM_STEP_MID_UV - 100000)
++		else if (vbat_uv < (int)cpm->step_v1_mv * 1000 - 100000)
+ 			cpm->cold_step_high = false;
+-		fcc = cpm->cold_step_high ? SC8551_CPM_JEITA_COOL_STEP_UA :
+-					   1000000;
+-		*pump_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
+-		*smb5_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		fcc = cpm->cold_step_high ? cpm->jeita_zone1_step_ua :
++					    cpm->jeita_zone1_fcc_ua;
++		*pump_fv_uv = cpm->jeita_cool_fv_uv;
++		*smb5_fv_uv = cpm->jeita_cool_fv_uv;
++		src = SC8551_CPM_FCC_SRC_JEITA;
+ 		break;
+ 	case 2:
+-		fcc = 1680000;
+-		*pump_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
+-		*smb5_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		fcc = cpm->jeita_zone2_fcc_ua;
++		*pump_fv_uv = cpm->jeita_cool_fv_uv;
++		*smb5_fv_uv = cpm->jeita_cool_fv_uv;
++		src = SC8551_CPM_FCC_SRC_JEITA;
+ 		break;
+ 	case 3:
+-		fcc = 4200000;
+-		*pump_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
+-		*smb5_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		fcc = cpm->jeita_zone3_fcc_ua;
++		*pump_fv_uv = cpm->jeita_cool_fv_uv;
++		*smb5_fv_uv = cpm->jeita_cool_fv_uv;
++		src = SC8551_CPM_FCC_SRC_JEITA;
+ 		break;
+ 	case 4:
+-		fcc = 6720000;
+-		*pump_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
+-		*smb5_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		fcc = cpm->jeita_zone4_fcc_ua;
++		*pump_fv_uv = cpm->jeita_cool_fv_uv;
++		*smb5_fv_uv = cpm->jeita_cool_fv_uv;
++		src = SC8551_CPM_FCC_SRC_JEITA;
+ 		break;
+ 	case 6:
+-		fcc = SC8551_CPM_JEITA_WARM_FCC_UA;
+-		*pump_fv_uv = SC8551_CPM_JEITA_WARM_FV_UV;
+-		*smb5_fv_uv = SC8551_CPM_JEITA_WARM_FV_UV;
++		fcc = cpm->jeita_zone6_fcc_ua;
++		*pump_fv_uv = cpm->jeita_warm_fv_uv;
++		*smb5_fv_uv = cpm->jeita_warm_fv_uv;
++		src = SC8551_CPM_FCC_SRC_JEITA;
+ 		break;
+ 	default: /* zone 5 normal fast-charge window */
+ 		fcc = cpm->charge_fcc_ua;
+-		src = SC8551_CPM_FCC_SRC_CHARGE_FCC;
+ 		*pump_fv_uv = cpm->fv_ffc_uv;
+ 		*smb5_fv_uv = cpm->fv_uv;
++		src = SC8551_CPM_FCC_SRC_CHARGE_FCC;
+ 		break;
+ 	}
+ 
+-	if (zone != 5) {
+-		src = SC8551_CPM_FCC_SRC_JEITA;
+-		/* cold/warm JEITA limits still obey the voltage tiers */
+-		if (tier < fcc) {
+-			fcc = tier;
+-			src = SC8551_CPM_FCC_SRC_STEP;
+-		}
+-		if (cpm->charge_fcc_ua < fcc) {
+-			fcc = cpm->charge_fcc_ua;
+-			src = SC8551_CPM_FCC_SRC_CHARGE_FCC;
+-		}
+-	} else if (cpm->step_enable && tier < fcc) {
++	if (cpm->step_enable && tier < fcc) {
+ 		fcc = tier;
+ 		src = SC8551_CPM_FCC_SRC_STEP;
+ 	}
++	if (cpm->charge_fcc_ua < fcc) {
++		fcc = cpm->charge_fcc_ua;
++		src = SC8551_CPM_FCC_SRC_CHARGE_FCC;
++	}
++	if (cpm->thermal_fcc_ua[cpm->thermal_level] < fcc) {
++		fcc = cpm->thermal_fcc_ua[cpm->thermal_level];
++		src = SC8551_CPM_FCC_SRC_THERMAL;
++	}
+ 	*fcc_ua = fcc;
+ 	cpm->fcc_src = src;
+ }
+@@ -903,7 +1034,15 @@
+ 
+ 	hold = sc8551_cpm_update_user_hold(cpm, soc);
+ 
++	if (cpm->thermal_auto) {
++		int thermal_temp = sc8551_cpm_thermal_read(cpm, temp);
++
++		sc8551_cpm_thermal_update_level(cpm, thermal_temp);
++	}
++
+ 	/* k81 JEITA temperature zones, step-charge tiers and taper state */
++	if (!cpm->jeita_enable)
++		cpm->jeita_zone = 5;
+ 	zone = sc8551_cpm_jeita_zone(cpm, temp);
+ 	sc8551_cpm_limits_for_zone(cpm, zone, vbat_uv, &eff_fv_uv,
+ 				   &smb5_fv_uv, &eff_fcc_ua);
+@@ -1412,6 +1551,14 @@
+ static int sc8551_cpm_thermal_show(struct seq_file *s, void *unused)
+ {
+ 	struct sc8551_cpm *cpm = s->private;
++	char missing[SC8551_CPM_MAX_SENSORS * SC8551_CPM_SENSOR_NAME_LEN + 16];
++	int temp = 0, t, i, off = 0;
++	bool any_missing = false;
++
++	mutex_lock(&cpm->lock);
++	sc8551_cpm_gauge_get(cpm, POWER_SUPPLY_PROP_TEMP, &temp);
++	t = sc8551_cpm_thermal_read(cpm, temp);
++	cpm->thermal_raw_level = sc8551_cpm_thermal_raw_level(cpm, t);
+ 
+ 	seq_printf(s, "max_temp=%d cutoff_temp=%d lock=%d sensor_fault=%d\n",
+ 		   READ_ONCE(cpm->max_temp), READ_ONCE(cpm->cutoff_temp),
+@@ -1420,6 +1567,32 @@
+ 		   READ_ONCE(cpm->jeita_zone), READ_ONCE(cpm->jeita_stopped),
+ 		   READ_ONCE(cpm->jeita_limited), READ_ONCE(cpm->eff_fv_uv),
+ 		   READ_ONCE(cpm->eff_fcc_ua));
++	seq_printf(s, "thermal_auto=%d thermal_level=%d thermal_raw_level=%d thermal_hyst=%d thermal_max_temp=%d thermal_fcc=%u\n",
++		   READ_ONCE(cpm->thermal_auto), READ_ONCE(cpm->thermal_level),
++		   READ_ONCE(cpm->thermal_raw_level), READ_ONCE(cpm->thermal_hyst),
++		   t, cpm->thermal_fcc_ua[cpm->thermal_level]);
++	seq_puts(s, "sensors:");
++	for (i = 0; i < cpm->thermal_sensor_count; i++) {
++		if (cpm->thermal_sensor_ok[i]) {
++			seq_printf(s, " %s=%d", cpm->thermal_sensor_names[i],
++				   cpm->thermal_sensor_temp[i]);
++		} else {
++			seq_printf(s, " %s=missing",
++				   cpm->thermal_sensor_names[i]);
++			if (any_missing)
++				off += scnprintf(missing + off,
++						 sizeof(missing) - off, ",%s",
++						 cpm->thermal_sensor_names[i]);
++			else
++				off += scnprintf(missing + off,
++						 sizeof(missing) - off, "%s",
++						 cpm->thermal_sensor_names[i]);
++			any_missing = true;
++		}
++	}
++	seq_puts(s, "\n");
++	seq_printf(s, "missing=%s\n", any_missing ? missing : "none");
++	mutex_unlock(&cpm->lock);
+ 	return 0;
+ }
+ DEFINE_SHOW_ATTRIBUTE(sc8551_cpm_thermal);
+@@ -2006,6 +2179,450 @@
+ SC8551_CPM_KNOB_FOPS(lowp_soc, lowp_soc, 0, 100);
+ SC8551_CPM_KNOB_FOPS(lowp_ms, lowp_ms, 0, 3600000);
+ 
++static int sc8551_cpm_jeita_fcc_set(struct sc8551_cpm *cpm, u32 *field,
++				   u64 val)
++{
++	if (val > cpm->max_fcc_ua)
++		return -EINVAL;
++	WRITE_ONCE(*field, (u32)val);
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++
++#define SC8551_CPM_JEITA_FCC_FOPS(_name, _field)			\
++	static int sc8551_cpm_##_name##_get(void *data, u64 *val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		*val = READ_ONCE(cpm->_field);				\
++		return 0;						\
++	}								\
++	static int sc8551_cpm_##_name##_set(void *data, u64 val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		return sc8551_cpm_jeita_fcc_set(cpm, &cpm->_field, val);	\
++	}								\
++	DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_##_name##_fops,		\
++				 sc8551_cpm_##_name##_get,		\
++				 sc8551_cpm_##_name##_set, "%llu\n")
++
++SC8551_CPM_JEITA_FCC_FOPS(jeita_zone1_fcc, jeita_zone1_fcc_ua);
++SC8551_CPM_JEITA_FCC_FOPS(jeita_zone1_step, jeita_zone1_step_ua);
++SC8551_CPM_JEITA_FCC_FOPS(jeita_zone2_fcc, jeita_zone2_fcc_ua);
++SC8551_CPM_JEITA_FCC_FOPS(jeita_zone3_fcc, jeita_zone3_fcc_ua);
++SC8551_CPM_JEITA_FCC_FOPS(jeita_zone4_fcc, jeita_zone4_fcc_ua);
++SC8551_CPM_JEITA_FCC_FOPS(jeita_zone6_fcc, jeita_zone6_fcc_ua);
++
++#define SC8551_CPM_JEITA_FV_FOPS(_name, _field)			\
++	static int sc8551_cpm_##_name##_get(void *data, u64 *val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		*val = READ_ONCE(cpm->_field);				\
++		return 0;						\
++	}								\
++	static int sc8551_cpm_##_name##_set(void *data, u64 val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		return sc8551_cpm_fv_set(cpm, &cpm->_field, val);	\
++	}								\
++	DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_##_name##_fops,		\
++				 sc8551_cpm_##_name##_get,		\
++				 sc8551_cpm_##_name##_set, "%llu\n")
++
++SC8551_CPM_JEITA_FV_FOPS(jeita_cool_fv, jeita_cool_fv_uv);
++SC8551_CPM_JEITA_FV_FOPS(jeita_warm_fv, jeita_warm_fv_uv);
++
++static int sc8551_cpm_jeita_enable_get(void *data, u64 *val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	*val = READ_ONCE(cpm->jeita_enable);
++	return 0;
++}
++
++static int sc8551_cpm_jeita_enable_set(void *data, u64 val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	if (val > 1)
++		return -EINVAL;
++	WRITE_ONCE(cpm->jeita_enable, !!val);
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_jeita_enable_fops,
++			 sc8551_cpm_jeita_enable_get,
++			 sc8551_cpm_jeita_enable_set, "%llu\n");
++
++static int sc8551_cpm_jeita_threshold_set(struct sc8551_cpm *cpm, int *field,
++					  s64 val)
++{
++	int old = *field;
++
++	if (val < -400 || val > 500)
++		return -EINVAL;
++	*field = (int)val;
++	if (!(cpm->jeita_cold_stop < cpm->jeita_cold_limit &&
++	      cpm->jeita_cold_limit < cpm->jeita_zone2_max &&
++	      cpm->jeita_zone2_max < cpm->jeita_zone3_max &&
++	      cpm->jeita_zone3_max < cpm->jeita_zone4_max &&
++	      cpm->jeita_zone4_max < (int)cpm->max_temp)) {
++		*field = old;
++		return -EINVAL;
++	}
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++
++#define SC8551_CPM_JEITA_THRESH_FOPS(_name, _field)			\
++	static int sc8551_cpm_##_name##_get(void *data, u64 *val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		*val = (u64)(s64)READ_ONCE(cpm->_field);		\
++		return 0;						\
++	}								\
++	static int sc8551_cpm_##_name##_set(void *data, u64 val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		return sc8551_cpm_jeita_threshold_set(cpm,		\
++				&cpm->_field, (s64)val);		\
++	}								\
++	DEFINE_DEBUGFS_ATTRIBUTE_SIGNED(sc8551_cpm_##_name##_fops,	\
++				 sc8551_cpm_##_name##_get,		\
++				 sc8551_cpm_##_name##_set, "%lld\n")
++
++SC8551_CPM_JEITA_THRESH_FOPS(jeita_cold_stop, jeita_cold_stop);
++SC8551_CPM_JEITA_THRESH_FOPS(jeita_cold_limit, jeita_cold_limit);
++SC8551_CPM_JEITA_THRESH_FOPS(jeita_zone2_max, jeita_zone2_max);
++SC8551_CPM_JEITA_THRESH_FOPS(jeita_zone3_max, jeita_zone3_max);
++SC8551_CPM_JEITA_THRESH_FOPS(jeita_zone4_max, jeita_zone4_max);
++
++/* ---- thermal FCC table / automatic level debugfs ---- */
++
++static int sc8551_cpm_next_u32(const char **pp, u32 *out)
++{
++	const char *p = skip_spaces(*pp);
++	u32 val = 0;
++
++	if (*p < '0' || *p > '9')
++		return -EINVAL;
++	do {
++		u32 d = *p - '0';
++
++		if (val > 100000000U)
++			return -ERANGE;
++		val = val * 10 + d;
++		p++;
++	} while (*p >= '0' && *p <= '9');
++	if (*p && !isspace(*p))
++		return -EINVAL;
++	*pp = p;
++	*out = val;
++	return 0;
++}
++
++static int sc8551_cpm_next_s32(const char **pp, int *out)
++{
++	const char *p = skip_spaces(*pp);
++	bool neg = false;
++	u32 val = 0;
++
++	if (*p == '-') {
++		neg = true;
++		p++;
++	} else if (*p == '+') {
++		p++;
++	}
++	if (*p < '0' || *p > '9')
++		return -EINVAL;
++	do {
++		u32 d = *p - '0';
++
++		if (val > 100000000U)
++			return -ERANGE;
++		val = val * 10 + d;
++		p++;
++	} while (*p >= '0' && *p <= '9');
++	if (*p && !isspace(*p))
++		return -EINVAL;
++	*pp = p;
++	*out = neg ? -(int)val : (int)val;
++	return 0;
++}
++
++static ssize_t sc8551_cpm_thermal_fcc_pps_read(struct file *file,
++					      char __user *buf, size_t len,
++					      loff_t *ppos)
++{
++	struct sc8551_cpm *cpm = file->private_data;
++	char tmp[256];
++	int i, n = 0;
++
++	mutex_lock(&cpm->lock);
++	for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++)
++		n += scnprintf(tmp + n, sizeof(tmp) - n, "%s%u",
++			       i ? " " : "", cpm->thermal_fcc_ua[i]);
++	mutex_unlock(&cpm->lock);
++	n += scnprintf(tmp + n, sizeof(tmp) - n, "\n");
++	return simple_read_from_buffer(buf, len, ppos, tmp, n);
++}
++
++static ssize_t sc8551_cpm_thermal_fcc_pps_write(struct file *file,
++					       const char __user *buf,
++					       size_t len, loff_t *ppos)
++{
++	struct sc8551_cpm *cpm = file->private_data;
++	char kbuf[256];
++	const char *p;
++	u32 vals[SC8551_CPM_THERMAL_LEVELS];
++	int i, ret;
++
++	if (len >= sizeof(kbuf))
++		return -EINVAL;
++	if (copy_from_user(kbuf, buf, len))
++		return -EFAULT;
++	kbuf[len] = '\0';
++	p = kbuf;
++	for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++) {
++		ret = sc8551_cpm_next_u32(&p, &vals[i]);
++		if (ret)
++			return ret;
++		if (vals[i] > cpm->max_fcc_ua)
++			return -EINVAL;
++	}
++	p = skip_spaces(p);
++	if (*p)
++		return -EINVAL;
++	mutex_lock(&cpm->lock);
++	memcpy(cpm->thermal_fcc_ua, vals, sizeof(vals));
++	mutex_unlock(&cpm->lock);
++	sc8551_cpm_kick(cpm);
++	return len;
++}
++
++static const struct file_operations sc8551_cpm_thermal_fcc_pps_fops = {
++	.owner = THIS_MODULE,
++	.open = simple_open,
++	.read = sc8551_cpm_thermal_fcc_pps_read,
++	.write = sc8551_cpm_thermal_fcc_pps_write,
++	.llseek = default_llseek,
++};
++
++static ssize_t sc8551_cpm_thermal_temp_table_read(struct file *file,
++						  char __user *buf, size_t len,
++						  loff_t *ppos)
++{
++	struct sc8551_cpm *cpm = file->private_data;
++	char tmp[256];
++	int i, n = 0;
++
++	mutex_lock(&cpm->lock);
++	for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++)
++		n += scnprintf(tmp + n, sizeof(tmp) - n, "%s%d",
++			       i ? " " : "", cpm->thermal_temp_table[i]);
++	mutex_unlock(&cpm->lock);
++	n += scnprintf(tmp + n, sizeof(tmp) - n, "\n");
++	return simple_read_from_buffer(buf, len, ppos, tmp, n);
++}
++
++static ssize_t sc8551_cpm_thermal_temp_table_write(struct file *file,
++						   const char __user *buf,
++						   size_t len, loff_t *ppos)
++{
++	struct sc8551_cpm *cpm = file->private_data;
++	char kbuf[256];
++	const char *p;
++	int vals[SC8551_CPM_THERMAL_LEVELS];
++	int i, ret;
++
++	if (len >= sizeof(kbuf))
++		return -EINVAL;
++	if (copy_from_user(kbuf, buf, len))
++		return -EFAULT;
++	kbuf[len] = '\0';
++	p = kbuf;
++	for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++) {
++		ret = sc8551_cpm_next_s32(&p, &vals[i]);
++		if (ret)
++			return ret;
++		if (vals[i] < -400 || vals[i] > 1200)
++			return -EINVAL;
++		if (i && vals[i] < vals[i - 1])
++			return -EINVAL;
++	}
++	p = skip_spaces(p);
++	if (*p)
++		return -EINVAL;
++	mutex_lock(&cpm->lock);
++	memcpy(cpm->thermal_temp_table, vals, sizeof(vals));
++	mutex_unlock(&cpm->lock);
++	sc8551_cpm_kick(cpm);
++	return len;
++}
++
++static const struct file_operations sc8551_cpm_thermal_temp_table_fops = {
++	.owner = THIS_MODULE,
++	.open = simple_open,
++	.read = sc8551_cpm_thermal_temp_table_read,
++	.write = sc8551_cpm_thermal_temp_table_write,
++	.llseek = default_llseek,
++};
++
++static ssize_t sc8551_cpm_thermal_sensors_read(struct file *file,
++					       char __user *buf, size_t len,
++					       loff_t *ppos)
++{
++	struct sc8551_cpm *cpm = file->private_data;
++	char tmp[256];
++	int i, n = 0;
++
++	mutex_lock(&cpm->lock);
++	for (i = 0; i < cpm->thermal_sensor_count; i++)
++		n += scnprintf(tmp + n, sizeof(tmp) - n, "%s%s",
++			       i ? " " : "", cpm->thermal_sensor_names[i]);
++	mutex_unlock(&cpm->lock);
++	n += scnprintf(tmp + n, sizeof(tmp) - n, "\n");
++	return simple_read_from_buffer(buf, len, ppos, tmp, n);
++}
++
++static ssize_t sc8551_cpm_thermal_sensors_write(struct file *file,
++						const char __user *buf,
++						size_t len, loff_t *ppos)
++{
++	struct sc8551_cpm *cpm = file->private_data;
++	char kbuf[256];
++	char names[SC8551_CPM_MAX_SENSORS][SC8551_CPM_SENSOR_NAME_LEN];
++	const char *p;
++	int count = 0, i;
++
++	if (len >= sizeof(kbuf))
++		return -EINVAL;
++	if (copy_from_user(kbuf, buf, len))
++		return -EFAULT;
++	kbuf[len] = '\0';
++	p = kbuf;
++	for (;;) {
++		const char *start;
++		size_t n;
++
++		p = skip_spaces(p);
++		if (!*p)
++			break;
++		if (count >= SC8551_CPM_MAX_SENSORS)
++			return -EINVAL;
++		start = p;
++		while (*p && !isspace(*p)) {
++			char c = *p;
++
++			if (!((c >= 'a' && c <= 'z') ||
++			      (c >= 'A' && c <= 'Z') ||
++			      (c >= '0' && c <= '9') ||
++			      c == '_' || c == '-'))
++				return -EINVAL;
++			p++;
++		}
++		n = p - start;
++		if (!n || n >= SC8551_CPM_SENSOR_NAME_LEN)
++			return -EINVAL;
++		memcpy(names[count], start, n);
++		names[count][n] = '\0';
++		count++;
++	}
++	if (!count)
++		return -EINVAL;
++	mutex_lock(&cpm->lock);
++	for (i = 0; i < count; i++) {
++		strscpy(cpm->thermal_sensor_names[i], names[i],
++			SC8551_CPM_SENSOR_NAME_LEN);
++		cpm->thermal_sensor_ok[i] = false;
++		cpm->thermal_sensor_temp[i] = 0;
++	}
++	cpm->thermal_sensor_count = count;
++	mutex_unlock(&cpm->lock);
++	sc8551_cpm_kick(cpm);
++	return len;
++}
++
++static const struct file_operations sc8551_cpm_thermal_sensors_fops = {
++	.owner = THIS_MODULE,
++	.open = simple_open,
++	.read = sc8551_cpm_thermal_sensors_read,
++	.write = sc8551_cpm_thermal_sensors_write,
++	.llseek = default_llseek,
++};
++
++static int sc8551_cpm_thermal_auto_get(void *data, u64 *val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	*val = READ_ONCE(cpm->thermal_auto);
++	return 0;
++}
++
++static int sc8551_cpm_thermal_auto_set(void *data, u64 val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	if (val > 1)
++		return -EINVAL;
++	WRITE_ONCE(cpm->thermal_auto, !!val);
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_thermal_auto_fops,
++			 sc8551_cpm_thermal_auto_get,
++			 sc8551_cpm_thermal_auto_set, "%llu\n");
++
++static int sc8551_cpm_thermal_level_get(void *data, u64 *val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	*val = READ_ONCE(cpm->thermal_level);
++	return 0;
++}
++
++static int sc8551_cpm_thermal_level_set(void *data, u64 val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	if (val >= SC8551_CPM_THERMAL_LEVELS)
++		return -EINVAL;
++	WRITE_ONCE(cpm->thermal_level, (int)val);
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_thermal_level_fops,
++			 sc8551_cpm_thermal_level_get,
++			 sc8551_cpm_thermal_level_set, "%llu\n");
++
++static int sc8551_cpm_thermal_hyst_get(void *data, u64 *val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	*val = (u64)(s64)READ_ONCE(cpm->thermal_hyst);
++	return 0;
++}
++
++static int sc8551_cpm_thermal_hyst_set(void *data, u64 val)
++{
++	struct sc8551_cpm *cpm = data;
++	s64 v = (s64)val;
++
++	if (v < 0 || v > 500)
++		return -EINVAL;
++	WRITE_ONCE(cpm->thermal_hyst, (int)v);
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++DEFINE_DEBUGFS_ATTRIBUTE_SIGNED(sc8551_cpm_thermal_hyst_fops,
++				sc8551_cpm_thermal_hyst_get,
++				sc8551_cpm_thermal_hyst_set, "%lld\n");
++
+ static const char *sc8551_cpm_fcc_src_name(int src)
+ {
+ 	switch (src) {
+@@ -2118,6 +2735,46 @@
+ 			    &sc8551_cpm_lowp_soc_fops);
+ 	debugfs_create_file("lowp_ms", 0600, cpm->dbgfs, cpm,
+ 			    &sc8551_cpm_lowp_ms_fops);
++	debugfs_create_file("jeita_enable", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_enable_fops);
++	debugfs_create_file("jeita_cold_stop", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_cold_stop_fops);
++	debugfs_create_file("jeita_cold_limit", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_cold_limit_fops);
++	debugfs_create_file("jeita_zone2_max", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone2_max_fops);
++	debugfs_create_file("jeita_zone3_max", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone3_max_fops);
++	debugfs_create_file("jeita_zone4_max", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone4_max_fops);
++	debugfs_create_file("jeita_zone1_fcc", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone1_fcc_fops);
++	debugfs_create_file("jeita_zone1_step", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone1_step_fops);
++	debugfs_create_file("jeita_zone2_fcc", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone2_fcc_fops);
++	debugfs_create_file("jeita_zone3_fcc", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone3_fcc_fops);
++	debugfs_create_file("jeita_zone4_fcc", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone4_fcc_fops);
++	debugfs_create_file("jeita_zone6_fcc", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_zone6_fcc_fops);
++	debugfs_create_file("jeita_cool_fv", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_cool_fv_fops);
++	debugfs_create_file("jeita_warm_fv", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_jeita_warm_fv_fops);
++	debugfs_create_file("thermal_fcc_pps", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_thermal_fcc_pps_fops);
++	debugfs_create_file("thermal_temp_table", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_thermal_temp_table_fops);
++	debugfs_create_file("thermal_hyst", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_thermal_hyst_fops);
++	debugfs_create_file("thermal_auto", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_thermal_auto_fops);
++	debugfs_create_file("thermal_level", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_thermal_level_fops);
++	debugfs_create_file("thermal_sensors", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_thermal_sensors_fops);
+ 	debugfs_create_file("state", 0400, cpm->dbgfs, cpm,
+ 			    &sc8551_cpm_state_fops);
+ 	debugfs_create_file("topoff_soc", 0600, cpm->dbgfs, cpm,
+@@ -2275,6 +2932,143 @@
+ 			cpm->lowp_ms = v;
+ 	}
+ 
++	/* JEITA defaults: the stock k81 profile */
++	cpm->jeita_enable = true;
++	cpm->jeita_cold_stop = -100;
++	cpm->jeita_cold_limit = 0;
++	cpm->jeita_zone2_max = 50;
++	cpm->jeita_zone3_max = 100;
++	cpm->jeita_zone4_max = 150;
++	cpm->jeita_zone1_fcc_ua = 1000000;
++	cpm->jeita_zone1_step_ua = SC8551_CPM_JEITA_COOL_STEP_UA;
++	cpm->jeita_zone2_fcc_ua = 1680000;
++	cpm->jeita_zone3_fcc_ua = 4200000;
++	cpm->jeita_zone4_fcc_ua = 6720000;
++	cpm->jeita_zone6_fcc_ua = SC8551_CPM_JEITA_WARM_FCC_UA;
++	cpm->jeita_cool_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++	cpm->jeita_warm_fv_uv = SC8551_CPM_JEITA_WARM_FV_UV;
++
++	/* 16-level thermal FCC table defaults (level 0 = no extra limit) */
++	{
++		static const u32 default_thermal_fcc[] = {
++			12400000, 10000000, 8800000, 8000000,
++			7000000, 6000000, 5600000, 5000000,
++			4000000, 3000000, 2500000, 2000000,
++			1400000, 1000000, 700000, 300000,
++		};
++		/*
++		 * Stock mi_thermald normal profile MONITOR-BAT mapped to
++		 * system_temp_level: battery 39/40/41/42/43/45/49 C ->
++		 * level 3/5/7/9/11/12/14 (screen-on targets; screen-off
++		 * uses lower levels).  Level 15 is kept as a final 55 C
++		 * 0.3 A step.
++		 */
++		static const int default_thermal_temp[] = {
++			0, 390, 390, 390, 400, 400, 410, 410,
++			420, 420, 430, 430, 450, 490, 490, 550,
++		};
++		static const char *const default_sensors[] = {
++			"battery",
++		};
++		int i;
++
++		for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++) {
++			cpm->thermal_fcc_ua[i] = default_thermal_fcc[i];
++			cpm->thermal_temp_table[i] = default_thermal_temp[i];
++		}
++		cpm->thermal_hyst = 20;
++		cpm->thermal_auto = false;
++		cpm->thermal_level = 0;
++		cpm->thermal_raw_level = 0;
++		cpm->thermal_sensor_count = ARRAY_SIZE(default_sensors);
++		for (i = 0; i < cpm->thermal_sensor_count; i++)
++			strscpy(cpm->thermal_sensor_names[i],
++				default_sensors[i],
++				SC8551_CPM_SENSOR_NAME_LEN);
++	}
++
++	/* optional board thermal DT overrides; debugfs remains runtime override */
++	{
++		u32 arr[SC8551_CPM_THERMAL_LEVELS];
++		const char *names[SC8551_CPM_MAX_SENSORS];
++		u32 v;
++		int count, i;
++		bool ok;
++
++		if (!device_property_read_u32_array(dev,
++				"thermal-fcc-pps-microamp", arr,
++				SC8551_CPM_THERMAL_LEVELS)) {
++			ok = true;
++			for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++)
++				if (arr[i] > cpm->max_fcc_ua)
++					ok = false;
++			if (ok)
++				memcpy(cpm->thermal_fcc_ua, arr, sizeof(arr));
++			else
++				dev_warn(dev, "thermal-fcc-pps-microamp out of range; using defaults\n");
++		}
++		if (!device_property_read_u32_array(dev,
++				"thermal-temp-table-decidegrees", arr,
++				SC8551_CPM_THERMAL_LEVELS)) {
++			ok = true;
++			for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++) {
++				int t = (int)(s32)arr[i];
++
++				if (t < -400 || t > 1200 ||
++				    (i && t < (int)(s32)arr[i - 1])) {
++					ok = false;
++					break;
++				}
++			}
++			if (ok)
++				for (i = 0; i < SC8551_CPM_THERMAL_LEVELS; i++)
++					cpm->thermal_temp_table[i] =
++						(int)(s32)arr[i];
++			else
++				dev_warn(dev, "thermal-temp-table-decidegrees invalid; using defaults\n");
++		}
++		if (!device_property_read_u32(dev,
++				"thermal-hysteresis-decidegrees", &v)) {
++			if (v <= 500)
++				cpm->thermal_hyst = (int)v;
++			else
++				dev_warn(dev, "thermal-hysteresis-decidegrees out of range; using default\n");
++		}
++		count = device_property_read_string_array(dev,
++				"thermal-sensor-names", names,
++				SC8551_CPM_MAX_SENSORS);
++		if (count > 0) {
++			ok = count <= SC8551_CPM_MAX_SENSORS;
++			for (i = 0; i < count && ok; i++)
++				if (!names[i][0] ||
++				    strlen(names[i]) >= SC8551_CPM_SENSOR_NAME_LEN)
++					ok = false;
++			if (ok) {
++				for (i = 0; i < count; i++)
++					strscpy(cpm->thermal_sensor_names[i],
++						names[i],
++						SC8551_CPM_SENSOR_NAME_LEN);
++				cpm->thermal_sensor_count = count;
++			} else {
++				dev_warn(dev, "thermal-sensor-names invalid; using defaults\n");
++			}
++		}
++		if (device_property_read_bool(dev, "thermal-auto-enable"))
++			cpm->thermal_auto = true;
++	}
++
++	cpm->chg_temp_iio = devm_iio_channel_get(dev, "chg_temp");
++	if (IS_ERR(cpm->chg_temp_iio)) {
++		int ret = PTR_ERR(cpm->chg_temp_iio);
++
++		if (ret == -EPROBE_DEFER)
++			return ret;
++		if (ret != -ENODEV)
++			dev_warn(dev, "chg_temp IIO channel unavailable: %d\n",
++				 ret);
++		cpm->chg_temp_iio = NULL;
++	}
++
+ 	cpm->tcpm = devm_power_supply_get_by_reference(dev, "power-supplies");
+ 	if (!cpm->tcpm)
+ 		return -EPROBE_DEFER;
+@@ -2401,6 +3188,7 @@
+ };
+ module_platform_driver(sc8551_cpm_driver);
+ 
++MODULE_IMPORT_NS("IIO_CONSUMER");
+ MODULE_AUTHOR("sc8551 mainline port");
+ MODULE_DESCRIPTION("sc8551 charge-pump manager");
+ MODULE_LICENSE("GPL");

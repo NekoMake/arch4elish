@@ -1,0 +1,640 @@
+From: elish <elish@localhost>
+Subject: [PATCH] power: supply: elish: port k81 JEITA and step-charge profile
+
+Replace the SOC-only topoff curve in sc8551_cp_manager with the stock k81
+battery profile while keeping the existing PPS/SC8551 closed loop:
+
+- apply the stock cell-voltage step tiers (3.35 V -> 1 A, 4.20 V ->
+  10.8 A, 4.45 V -> 6.72 A, 12.4 A below 4.20 V);
+- implement the six JEITA temperature zones (810/1680/4200/6720 mA cold
+  limits, 4.45 V cold FV, 48-58 C 4.2 A at 4.10 V, stop charging at or
+  below -10 C and at or above 58 C) with the stock falling-temperature
+  hysteresis (0.5 C at <=15 C, 2 C above) and the 100 mV cold-step
+  voltage hysteresis, applying reduced FV/FCC to the SMB5 direct path and
+  keeping the pumps off outside the 15-48 C window;
+- lower the FFC target from 4.55 V to the stock 4.48 V PD PM ceiling,
+  raise the max FCC to 12.4 A and hand off at 100 % SOC as a fallback;
+- add the stock CV taper exit (VBAT within 80 mV of FV and IBAT < 2.4 A
+  for ~10 s), enable the slave pump at the ~2.1 A IBUS threshold and stop
+  it when CV current through either pump is below 450 mA;
+- report the colder gauge temperature when either cell is at or below
+  10 C so cold JEITA cannot be masked by the warmer cell.
+
+The 16-level thermal table and Mi-PD authentication bridge remain
+separate follow-up work; this patch only ports the deterministic battery
+profile and SMB5/SMB5 fallback limits.
+
+---
+--- a/drivers/power/supply/sc8551_cp_manager.c
++++ b/drivers/power/supply/sc8551_cp_manager.c
+@@ -28,8 +28,6 @@
+ #define SC8551_CP_MODE_2_1	1
+ /* SMB5 ICL to restore for the direct-charge path (uA) */
+ #define QCOM_SMB5_ICL	3000000
+-/* SMB5 ICL while thermally locked out of the pumps (uA) */
+-#define QCOM_SMB5_ICL_THERMAL	1500000
+ /* simulated bypass: SMB5 stays online and battery current is steered to ~0 */
+ #define SC8551_CPM_BYPASS_START_UA	500000
+ #define SC8551_CPM_BYPASS_MIN_UA	50000
+@@ -51,11 +49,32 @@
+ #define SC8551_CPM_MIN_HEADROOM_MV 200
+ #define SC8551_CPM_FCC_START_UA	1500000
+ /* only parallel the second pump when the target really needs it */
+-#define SC8551_CPM_SLAVE_MIN_UA	3000000
++#define SC8551_CPM_SLAVE_MIN_UA	4200000
+ /* CP-output-to-cell path resistance for the CV cap */
+ #define SC8551_CPM_PATH_R_MOHM	60
++/* SMB5 direct path is clamped to the PM8150B hardware rating */
++#define SC8551_CPM_SMB5_MAX_FCC_UA	8000000
++/* stock PD PM CV taper: VBAT > FV - 80 mV and IBAT < 2.4 A for 10 s */
++#define SC8551_CPM_TAPER_VOL_HYS_MV	80
++#define SC8551_CPM_TAPER_DONE_UA	2400000
++#define SC8551_CPM_TAPER_TICKS		10
++/* stop the slave pump when CV current through either pump is tiny */
++#define SC8551_CPM_CV_SLAVE_HYS_MV	60
++#define SC8551_CPM_CV_SLAVE_IBUS_MA	450
++/* k81 step-charging tiers on the reported cell voltage */
++#define SC8551_CPM_STEP_LOW_UV		3350000
++#define SC8551_CPM_STEP_MID_UV		4200000
++#define SC8551_CPM_STEP_HIGH_UV		4450000
++#define SC8551_CPM_STEP_LOW_UA		1000000
++#define SC8551_CPM_STEP_MID_UA		10800000
++#define SC8551_CPM_STEP_HIGH_UA		6720000
++/* k81 JEITA float voltages and warm/cold current limits */
++#define SC8551_CPM_JEITA_WARM_FV_UV	4100000
++#define SC8551_CPM_JEITA_COOL_FV_UV	4450000
++#define SC8551_CPM_JEITA_WARM_FCC_UA	4200000
++#define SC8551_CPM_JEITA_COOL_STEP_UA	660000
+ /* hand CV/top-off back to the SMB5 before the cell is full */
+-#define SC8551_CPM_TOPOFF_SOC	85
++#define SC8551_CPM_TOPOFF_SOC	100
+ #define SC8551_CPM_RECHARGE_DELTA	5
+ /* charge limit hysteresis (percentage points below the limit) */
+ #define SC8551_CPM_LIMIT_REARM_DELTA	2
+@@ -118,6 +137,16 @@
+ 	bool thermal_lock;
+ 	bool sensor_fault;
+ 	bool suspended;
++	int jeita_zone;		/* current k81 JEITA temperature zone */
++	bool jeita_stopped;	/* extreme cold/hot: pump and SMB5 off */
++	bool jeita_limited;	/* reduced current/FV on SMB5 path */
++	bool cold_step_high;	/* cold-step 660 mA tier with 100 mV fall hysteresis */
++	u32 eff_fv_uv;		/* effective CV for the active path */
++	u32 eff_fcc_ua;		/* effective FCC for the active path */
++	u32 last_smb5_fv_uv;
++	u32 last_smb5_fcc_ua;
++	u32 taper_ticks;	/* sustained CV taper counter */
++	bool slave_cv_off;	/* slave stopped at light CV load */
+ 	/* user charge policy (debugfs) */
+ 	u32 charge_limit;	/* 0 = off, else hold at this SOC */
+ 	bool charge_paused;
+@@ -170,18 +199,148 @@
+ 	return sc8551_cpm_tcpm_get(cpm, POWER_SUPPLY_PROP_ONLINE, val);
+ }
+ 
+-/* battery charge current as a function of reported capacity */
+-static u32 sc8551_cpm_fcc_for_soc(struct sc8551_cpm *cpm, int soc)
++/* stock k81 step-charging tiers (cell voltage reported by the gauges) */
++static u32 sc8551_cpm_step_fcc_ua(int vbat_uv)
+ {
+-	u32 full = cpm->charge_fcc_ua;
+-	u32 top = cpm->topoff_soc;
++	if (vbat_uv < SC8551_CPM_STEP_LOW_UV)
++		return SC8551_CPM_STEP_LOW_UA;
++	if (vbat_uv < SC8551_CPM_STEP_MID_UV)
++		return 12400000;
++	if (vbat_uv < SC8551_CPM_STEP_HIGH_UV)
++		return SC8551_CPM_STEP_MID_UA;
++	return SC8551_CPM_STEP_HIGH_UA;
++}
++
++static int sc8551_cpm_jeita_raw_zone(struct sc8551_cpm *cpm, int temp)
++{
++	/* Stock k81 profile boundaries are inclusive at each zone end. */
++	if (temp <= -100)
++		return 0;
++	if (temp <= 0)
++		return 1;
++	if (temp <= 50)
++		return 2;
++	if (temp <= 100)
++		return 3;
++	if (temp <= 150)
++		return 4;
++	if (temp < (int)cpm->max_temp)
++		return 5;
++	if (temp < (int)cpm->cutoff_temp)
++		return 6;
++	return 7;
++}
+ 
+-	if (soc >= (int)top)
++static int sc8551_cpm_zone_high(struct sc8551_cpm *cpm, int zone)
++{
++	switch (zone) {
++	case 1:
+ 		return 0;
+-	if (soc <= 80)
+-		return full;
++	case 2:
++		return 50;
++	case 3:
++		return 100;
++	case 4:
++		return 150;
++	case 5:
++		return cpm->max_temp;
++	case 6:
++		return cpm->cutoff_temp;
++	default:
++		return 0;
++	}
++}
++
++static int sc8551_cpm_jeita_zone(struct sc8551_cpm *cpm, int temp)
++{
++	int cur = cpm->jeita_zone;
++	int raw = sc8551_cpm_jeita_raw_zone(cpm, temp);
++	int hyst;
++
++	if (raw == cur)
++		return cur;
++
++	/* Extreme cold/hot zones always apply immediately. */
++	if (raw == 0 || raw == 7) {
++		cpm->jeita_zone = raw;
++		return raw;
++	}
++
++	/* Rising temperature enters the next zone immediately (stock get_val). */
++	if (raw > cur) {
++		cpm->jeita_zone = raw;
++		return raw;
++	}
+ 
+-	return full * (top - soc) / (top - 80);
++	/*
++	 * Falling temperature keeps the current zone until it clears the
++	 * lower boundary by the stock hysteresis: 0.5 C at <= 15 C, else 2 C.
++	 * Multi-zone jumps are applied directly.
++	 */
++	hyst = temp <= 150 ? 5 : 20;
++	if (raw == cur - 1 && temp > sc8551_cpm_zone_high(cpm, raw) - hyst)
++		return cur;
++	cpm->jeita_zone = raw;
++	return raw;
++}
++
++static void sc8551_cpm_limits_for_zone(struct sc8551_cpm *cpm, int zone,
++				       int vbat_uv, u32 *pump_fv_uv,
++				       u32 *smb5_fv_uv, u32 *fcc_ua)
++{
++	u32 tier = sc8551_cpm_step_fcc_ua(vbat_uv);
++	u32 fcc;
++
++	switch (zone) {
++	case 0:
++	case 7:
++		*pump_fv_uv = 0;
++		*smb5_fv_uv = 0;
++		*fcc_ua = 0;
++		return;
++	case 1:
++		/* coldest active zone: cold step-charge 1 A / 660 mA */
++		if (vbat_uv >= SC8551_CPM_STEP_MID_UV)
++			cpm->cold_step_high = true;
++		else if (vbat_uv < SC8551_CPM_STEP_MID_UV - 100000)
++			cpm->cold_step_high = false;
++		fcc = cpm->cold_step_high ? SC8551_CPM_JEITA_COOL_STEP_UA :
++					   1000000;
++		*pump_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		*smb5_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		break;
++	case 2:
++		fcc = 1680000;
++		*pump_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		*smb5_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		break;
++	case 3:
++		fcc = 4200000;
++		*pump_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		*smb5_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		break;
++	case 4:
++		fcc = 6720000;
++		*pump_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		*smb5_fv_uv = SC8551_CPM_JEITA_COOL_FV_UV;
++		break;
++	case 6:
++		fcc = SC8551_CPM_JEITA_WARM_FCC_UA;
++		*pump_fv_uv = SC8551_CPM_JEITA_WARM_FV_UV;
++		*smb5_fv_uv = SC8551_CPM_JEITA_WARM_FV_UV;
++		break;
++	default: /* zone 5 normal fast-charge window */
++		fcc = min(cpm->charge_fcc_ua, tier);
++		*pump_fv_uv = cpm->fv_ffc_uv;
++		*smb5_fv_uv = cpm->fv_uv;
++		break;
++	}
++
++	if (zone != 5) {
++		/* cold/warm JEITA limits still obey the voltage tiers */
++		fcc = min(fcc, min(tier, cpm->charge_fcc_ua));
++	}
++	*fcc_ua = fcc;
+ }
+ 
+ static bool sc8551_cpm_has_pps(int usb_type)
+@@ -279,6 +438,29 @@
+ 	return ret;
+ }
+ 
++static void sc8551_cpm_apply_smb5_limits(struct sc8551_cpm *cpm, u32 fv_uv,
++					 u32 fcc_ua)
++{
++	union power_supply_propval p = {};
++
++	if (!fv_uv || !fcc_ua)
++		return;
++
++	fcc_ua = min(fcc_ua, SC8551_CPM_SMB5_MAX_FCC_UA);
++	if (fv_uv != cpm->last_smb5_fv_uv) {
++		p.intval = fv_uv;
++		if (!power_supply_set_property(cpm->smb5_psy,
++				POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, &p))
++			cpm->last_smb5_fv_uv = fv_uv;
++	}
++	if (fcc_ua != cpm->last_smb5_fcc_ua) {
++		p.intval = fcc_ua;
++		if (!power_supply_set_property(cpm->smb5_psy,
++				POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT, &p))
++			cpm->last_smb5_fcc_ua = fcc_ua;
++	}
++}
++
+ /* ------------------------------------------------------------------ */
+ /* PPS keep-alive                                                     */
+ /* ------------------------------------------------------------------ */
+@@ -361,6 +543,29 @@
+ 	}
+ }
+ 
++static void sc8551_cpm_jeita_suspend(struct sc8551_cpm *cpm, int online)
++{
++	sc8551_cpm_pump_off(cpm);
++	if (cpm->pps_on) {
++		if (!sc8551_cpm_tcpm_set(cpm, POWER_SUPPLY_PROP_ONLINE,
++					 TCPM_PSY_FIXED_ONLINE))
++			cpm->pps_on = false;
++	}
++	if (online != TCPM_PSY_OFFLINE && !cpm->smb5_stopped) {
++		sc8551_cpm_smb5_sync(cpm, false, 0);
++		cpm->smb5_stopped = true;
++	}
++	cpm->bypass = false;
++	cpm->bypass_icl_ua = 0;
++	cpm->bypass_warmup = 0;
++	cpm->bypass_holdoff = 0;
++	cpm->lowp = false;
++	cpm->power_mw_smooth = 0;
++	cpm->no_ibus_ticks = 0;
++	cpm->taper_ticks = 0;
++	cpm->target_fcc_ua = SC8551_CPM_FCC_START_UA;
++}
++
+ static bool sc8551_cpm_update_user_hold(struct sc8551_cpm *cpm, int soc)
+ {
+ 	bool paused = READ_ONCE(cpm->charge_paused);
+@@ -416,6 +621,7 @@
+ 	cpm->bypass_warmup = 0;
+ 	cpm->bypass_holdoff = 0;
+ 	cpm->target_fcc_ua = SC8551_CPM_FCC_START_UA;
++	cpm->taper_ticks = 0;
+ }
+ 
+ static u32 sc8551_cpm_bypass_next_icl(struct sc8551_cpm *cpm, int ibat_ua,
+@@ -552,6 +758,7 @@
+ 	cpm->bypass_warmup = 0;
+ 	cpm->bypass_holdoff = 0;
+ 	cpm->target_fcc_ua = SC8551_CPM_FCC_START_UA;
++	cpm->taper_ticks = 0;
+ 	cpm->pps_tried = false;
+ 	if (online != TCPM_PSY_OFFLINE) {
+ 		sc8551_cpm_smb5_sync(cpm, true, QCOM_SMB5_ICL);
+@@ -590,9 +797,10 @@
+ 	u32 vbus_uv = 0, ibus_m_ua = 0, ibus_s_ua = 0;
+ 	u32 ibus_total_ma, ibus_limit_ma, target_fcc_ma;
+ 	int vbat_mv, fv_mv, ibat_ma;
+-	int step, s;
++	int step, s, zone;
+ 	u32 new_volt_mv, new_curr_ma;
+-	bool hold, thermal_hold;
++	u32 eff_fv_uv, eff_fcc_ua, smb5_fv_uv, smb5_fcc_ua;
++	bool hold;
+ 
+ 	if (!READ_ONCE(cpm->auto_mode) || READ_ONCE(cpm->suspended))
+ 		return;
+@@ -618,6 +826,7 @@
+ 			cpm->pps_tried = false;
+ 			cpm->topoff = false;
+ 			cpm->lowp = false;
++			cpm->taper_ticks = 0;
+ 			cpm->target_fcc_ua = SC8551_CPM_FCC_START_UA;
+ 			goto resched;
+ 		}
+@@ -649,28 +858,39 @@
+ 
+ 	hold = sc8551_cpm_update_user_hold(cpm, soc);
+ 
+-	thermal_hold = false;
+-	if (temp >= cpm->cutoff_temp) {
+-		if (!cpm->thermal_lock)
++	/* k81 JEITA temperature zones, step-charge tiers and taper state */
++	zone = sc8551_cpm_jeita_zone(cpm, temp);
++	sc8551_cpm_limits_for_zone(cpm, zone, vbat_uv, &eff_fv_uv,
++				   &smb5_fv_uv, &eff_fcc_ua);
++	smb5_fcc_ua = eff_fcc_ua;
++	cpm->eff_fv_uv = eff_fv_uv;
++	cpm->eff_fcc_ua = eff_fcc_ua;
++
++	if (zone == 0 || zone == 7) {
++		if (!cpm->jeita_stopped) {
+ 			dev_warn(cpm->dev,
+-				 "battery %d deci-degC >= cutoff %d: pumps off, SMB5 fallback\n",
+-				 temp, cpm->cutoff_temp);
+-		cpm->thermal_lock = true;
+-		cpm->pps_tried = true;
+-		thermal_hold = true;
+-	} else if (cpm->thermal_lock) {
+-		if (temp >= cpm->max_temp) {
+-			thermal_hold = true;
+-		} else {
+-			cpm->thermal_lock = false;
+-			cpm->pps_tried = false;
+-			if (online != TCPM_PSY_OFFLINE && !hold)
+-				sc8551_cpm_smb5_sync(cpm, true, QCOM_SMB5_ICL);
+-			dev_info(cpm->dev,
+-				 "battery %d deci-degC cooled below %d: fast charge allowed again\n",
+-				 temp, cpm->max_temp);
++				 "JEITA zone %d at %d deci-degC: charging suspended\n",
++				 zone, temp);
++			cpm->jeita_stopped = true;
++			cpm->thermal_lock = true;
++			cpm->pps_tried = true;
+ 		}
++		/* Also catches the charger being attached while still stopped. */
++		sc8551_cpm_jeita_suspend(cpm, online);
++		goto resched;
+ 	}
++	if (cpm->jeita_stopped) {
++		cpm->jeita_stopped = false;
++		cpm->thermal_lock = false;
++		cpm->pps_tried = false;
++		dev_info(cpm->dev,
++			 "battery %d deci-degC back in JEITA range\n", temp);
++		if (online != TCPM_PSY_OFFLINE && !hold && cpm->smb5_stopped) {
++			sc8551_cpm_smb5_sync(cpm, true, QCOM_SMB5_ICL);
++			cpm->smb5_stopped = false;
++		}
++	}
++	sc8551_cpm_apply_smb5_limits(cpm, smb5_fv_uv, smb5_fcc_ua);
+ 
+ 	if (hold) {
+ 		if (online != TCPM_PSY_OFFLINE && !cpm->topoff &&
+@@ -688,11 +908,6 @@
+ 	if (cpm->charge_held)
+ 		sc8551_cpm_release_user_hold(cpm, online);
+ 
+-	if (thermal_hold) {
+-		sc8551_cpm_fallback_smb5(cpm, online, QCOM_SMB5_ICL_THERMAL);
+-		goto resched;
+-	}
+-
+ 	/* ---- automatic attach / detach state machine ---- */
+ 	if (online == TCPM_PSY_OFFLINE) {
+ 		sc8551_cpm_pump_off(cpm);
+@@ -704,10 +919,31 @@
+ 		cpm->pps_tried = false;
+ 		cpm->topoff = false;
+ 		cpm->lowp = false;
++		cpm->taper_ticks = 0;
+ 		cpm->target_fcc_ua = SC8551_CPM_FCC_START_UA;
+ 		goto resched;
+ 	}
+ 
++	if (zone != 5) {
++		if (!cpm->jeita_limited) {
++			cpm->jeita_limited = true;
++			cpm->pps_tried = true;
++			cpm->taper_ticks = 0;
++			dev_info(cpm->dev,
++				 "JEITA zone %d at %d deci-degC: SMB5 FCC %u mA FV %u mV\n",
++				 zone, temp, smb5_fcc_ua / 1000,
++				 smb5_fv_uv / 1000);
++		}
++		sc8551_cpm_fallback_smb5(cpm, online, QCOM_SMB5_ICL);
++		goto resched;
++	}
++	if (cpm->jeita_limited) {
++		cpm->jeita_limited = false;
++		cpm->pps_tried = false;
++		dev_info(cpm->dev,
++			 "JEITA normal range restored at %d deci-degC\n", temp);
++	}
++
+ 	/*
+ 	 * Topoff hands the contract back to FIXED, so this re-arm check must
+ 	 * run before the FIXED branch returns.  Once the pack falls below the
+@@ -720,6 +956,7 @@
+ 		cpm->topoff = false;
+ 		cpm->pps_tried = false;
+ 		cpm->target_fcc_ua = SC8551_CPM_FCC_START_UA;
++		cpm->taper_ticks = 0;
+ 		dev_info(cpm->dev,
+ 			 "SOC %d%%: topoff dwell done, fast charge re-armed\n",
+ 			 soc);
+@@ -753,11 +990,40 @@
+ 		sc8551_cpm_smb5_sync(cpm, false, 0);
+ 		cpm->smb5_stopped = true;
+ 	}
++
++	charger_dev_get_vbus(cpm->cp_master, &vbus_uv);
++	charger_dev_get_ibus(cpm->cp_master, &ibus_m_ua);
++	charger_dev_get_ibus(cpm->cp_slave, &ibus_s_ua);
++
++	/*
++	 * The source's real PPS envelope.  Requests above max_curr are
++	 * rejected with -EINVAL and silently leave the old contract.
++	 */
++	sc8551_cpm_tcpm_get(cpm, POWER_SUPPLY_PROP_CURRENT_MAX, &cmax_ua);
++	sc8551_cpm_tcpm_get(cpm, POWER_SUPPLY_PROP_VOLTAGE_MAX, &vmax_uv);
++
++	vbat_mv = vbat_uv / 1000;
++	fv_mv = cpm->eff_fv_uv / 1000;
++	ibat_ma = ibat_ua / 1000;
++	if (ibat_ma < 0)
++		ibat_ma = 0;
++	ibus_total_ma = (ibus_m_ua + ibus_s_ua) / 1000;
++
+ 	if (cpm->cp_auto) {
+-		bool want_slave = cpm->target_fcc_ua >= SC8551_CPM_SLAVE_MIN_UA;
++		bool cv = vbat_mv >= fv_mv - SC8551_CPM_CV_SLAVE_HYS_MV;
++		bool want_slave = cpm->eff_fcc_ua >= SC8551_CPM_SLAVE_MIN_UA;
+ 		bool recover = cpm->power_mw_smooth > SC8551_CPM_LOWP_MW;
+ 		bool m = false, s = false;
+ 
++		/* Stop the slave once CV current through either pump is tiny. */
++		if (cv && ibus_total_ma < SC8551_CPM_CV_SLAVE_IBUS_MA &&
++		    cpm->slave_on)
++			cpm->slave_cv_off = true;
++		else if (!cv)
++			cpm->slave_cv_off = false;
++		if (cpm->slave_cv_off)
++			want_slave = false;
++
+ 		charger_dev_is_enabled(cpm->cp_master, &m);
+ 		charger_dev_is_enabled(cpm->cp_slave, &s);
+ 
+@@ -783,23 +1049,6 @@
+ 	}
+ 
+ 	/* ---- closed-loop regulation ---- */
+-	charger_dev_get_vbus(cpm->cp_master, &vbus_uv);
+-	charger_dev_get_ibus(cpm->cp_master, &ibus_m_ua);
+-	charger_dev_get_ibus(cpm->cp_slave, &ibus_s_ua);
+-
+-	/*
+-	 * The source's real PPS envelope.  Requests above max_curr are
+-	 * rejected with -EINVAL and silently leave the old contract.
+-	 */
+-	sc8551_cpm_tcpm_get(cpm, POWER_SUPPLY_PROP_CURRENT_MAX, &cmax_ua);
+-	sc8551_cpm_tcpm_get(cpm, POWER_SUPPLY_PROP_VOLTAGE_MAX, &vmax_uv);
+-
+-	vbat_mv = vbat_uv / 1000;
+-	fv_mv = cpm->fv_ffc_uv / 1000;
+-	ibat_ma = ibat_ua / 1000;
+-	if (ibat_ma < 0)
+-		ibat_ma = 0;
+-	ibus_total_ma = (ibus_m_ua + ibus_s_ua) / 1000;
+ 
+ 	/*
+ 	 * A pump that was left enabled across a PD hard reset (or that
+@@ -879,6 +1128,26 @@
+ 		}
+ 	}
+ 
++	/*
++	 * Stock PD PM taper: once VBAT is within 80 mV of FV and the charge
++	 * current has fallen below 2.4 A for ~10 s, hand CV/EOC to the SMB5.
++	 */
++	if (!cpm->topoff && cpm->cp_on &&
++	    vbat_mv >= fv_mv - SC8551_CPM_TAPER_VOL_HYS_MV &&
++	    ibat_ma < SC8551_CPM_TAPER_DONE_UA / 1000) {
++		if (++cpm->taper_ticks >= SC8551_CPM_TAPER_TICKS) {
++			cpm->topoff = true;
++			cpm->topoff_jiffies = jiffies;
++			cpm->pps_tried = true;
++			cpm->taper_ticks = 0;
++			dev_info(cpm->dev,
++				 "CV taper done at VBAT %dmV IBAT %dmA (FV %dmV): handing off to SMB5\n",
++				 vbat_mv, ibat_ma, fv_mv);
++		}
++	} else if (!cpm->topoff) {
++		cpm->taper_ticks = 0;
++	}
++
+ 	if (!cpm->topoff &&
+ 	    (soc >= (int)cpm->topoff_soc || vbat_mv >= fv_mv + 20 ||
+ 	     (cpm->lowp && time_after(jiffies, cpm->lowp_jiffies +
+@@ -895,17 +1164,15 @@
+ 		goto resched;
+ 	}
+ 
+-	/* capacity -> current profile; ramp up, taper down immediately */
++	/* JEITA/step-charge effective FCC; ramp up, taper down immediately */
+ 	{
+-		u32 soc_fcc = sc8551_cpm_fcc_for_soc(cpm, soc);
++		u32 target = cpm->eff_fcc_ua;
+ 
+-		if (temp >= cpm->max_temp && soc_fcc > 2000000)
+-			soc_fcc = 2000000;
+-		if (cpm->target_fcc_ua < soc_fcc)
++		if (cpm->target_fcc_ua < target)
+ 			cpm->target_fcc_ua = min(cpm->target_fcc_ua +
+-						 SC8551_CPM_RAMP_UA, soc_fcc);
++						 SC8551_CPM_RAMP_UA, target);
+ 		else
+-			cpm->target_fcc_ua = soc_fcc;
++			cpm->target_fcc_ua = target;
+ 	}
+ 	target_fcc_ma = cpm->target_fcc_ua / 1000;
+ 
+@@ -1103,6 +1370,10 @@
+ 	seq_printf(s, "max_temp=%d cutoff_temp=%d lock=%d sensor_fault=%d\n",
+ 		   READ_ONCE(cpm->max_temp), READ_ONCE(cpm->cutoff_temp),
+ 		   READ_ONCE(cpm->thermal_lock), READ_ONCE(cpm->sensor_fault));
++	seq_printf(s, "jeita_zone=%d stopped=%d limited=%d eff_fv=%u eff_fcc=%u\n",
++		   READ_ONCE(cpm->jeita_zone), READ_ONCE(cpm->jeita_stopped),
++		   READ_ONCE(cpm->jeita_limited), READ_ONCE(cpm->eff_fv_uv),
++		   READ_ONCE(cpm->eff_fcc_ua));
+ 	return 0;
+ }
+ DEFINE_SHOW_ATTRIBUTE(sc8551_cpm_thermal);
+@@ -1607,6 +1878,7 @@
+ 	cpm->cable_r_mohm = 350;
+ 	cpm->max_temp = 500;
+ 	cpm->topoff_soc = SC8551_CPM_TOPOFF_SOC;
++	cpm->jeita_zone = 5;
+ 	device_property_read_u32(dev, "topoff-soc-percent", &cpm->topoff_soc);
+ 	device_property_read_u32(dev, "constant-charge-voltage-microvolt",
+ 				 &cpm->fv_uv);
+--- a/drivers/power/supply/dual_fuel_gauge_class.c
++++ b/drivers/power/supply/dual_fuel_gauge_class.c
+@@ -95,6 +95,8 @@
+ 	return 0;
+ }
+ 
++#define DUAL_FG_COOL_THRESHOLD_DECIC	100
++
+ static int dual_fg_get_temp(struct dual_fg *dfg,
+ 			    union power_supply_propval *val)
+ {
+@@ -104,7 +106,16 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	val->intval = max(master, slave);
++	/*
++	 * Report the colder cell when either gauge is at or below the cool
++	 * threshold so cold JEITA protection cannot be masked by the warmer
++	 * gauge; otherwise report the hottest cell.
++	 */
++	if (master <= DUAL_FG_COOL_THRESHOLD_DECIC ||
++	    slave <= DUAL_FG_COOL_THRESHOLD_DECIC)
++		val->intval = min(master, slave);
++	else
++		val->intval = max(master, slave);
+ 	return 0;
+ }
+ 
+--- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
+@@ -62,12 +62,13 @@
+ 		charger-supply = <&pm8150b_charger>;
+ 		gauge-supply = <&dual_fuelgauge>;
+ 		constant-charge-voltage-microvolt = <4450000>;
+-		constant-charge-voltage-ffc-microvolt = <4550000>;
+-		topoff-soc-percent = <80>;
+-		charge-fcc-microamp = <10000000>;
++		constant-charge-voltage-ffc-microvolt = <4480000>;
++		topoff-soc-percent = <100>;
++		charge-fcc-microamp = <12400000>;
+ 		cable-resistance-milliohm = <350>;
+-		/* 50.0 C throttle, +5 C hard cutoff (driver default). */
+-		max-temp-decidegrees = <500>;
++		/* 48.0 C JEITA warm zone, 58.0 C hot suspend. */
++		max-temp-decidegrees = <480>;
++		cutoff-temp-decidegrees = <580>;
+ 		max-vbus-microvolt = <12000000>;
+ 		max-ibus-microamp = <6200000>;
+ 		max-fcc-microamp = <12400000>;

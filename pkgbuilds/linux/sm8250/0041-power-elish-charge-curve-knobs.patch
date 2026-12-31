@@ -1,0 +1,553 @@
+From: elish <elish@localhost>
+Subject: [PATCH] power: supply: elish: expose charge-curve debugfs knobs
+
+Make the k81 charge-curve primitives tunable at runtime through debugfs
+while keeping the stock profile as the default:
+
+- charge_fcc (alias target_fcc), fv_uv and fv_ffc_uv validate the SMB5
+  CV range (3.60-4.79 V, 10 mV steps) and FCC ceiling;
+- step_enable, step_v0/v1/v2 and step_fcc0..3 expose the cell-voltage
+  step tiers; step_v0 < step_v1 < step_v2 is enforced on every write;
+- taper_vol_hys, taper_done, taper_ticks, topoff_ovp, topoff_dwell,
+  recharge_delta, lowp_mw, lowp_soc and lowp_ms expose the taper,
+  topoff, recharge and power-collapse thresholds;
+- optional DT properties (step-charge-enable, step-v*-millivolt,
+  step-fcc*-microamp, taper-*, topoff-*, recharge-delta-percent,
+  lowp-*) seed the same fields at probe time; debugfs remains the
+  runtime override and is not persisted;
+- add a read-only "state" summary including which limit produced
+  eff_fcc_ua.
+
+Defaults are unchanged from the k81 profile.
+
+---
+--- a/drivers/power/supply/sc8551_cp_manager.c
++++ b/drivers/power/supply/sc8551_cp_manager.c
+@@ -84,6 +84,15 @@
+ #define SC8551_CPM_LOWP_MS	12000
+ #define SC8551_CPM_TOPOFF_DWELL_MS 120000
+ 
++/* identifies which limit produced eff_fcc_ua (debugfs state) */
++enum sc8551_cpm_fcc_src {
++	SC8551_CPM_FCC_SRC_NONE = 0,
++	SC8551_CPM_FCC_SRC_CHARGE_FCC,
++	SC8551_CPM_FCC_SRC_STEP,
++	SC8551_CPM_FCC_SRC_JEITA,
++	SC8551_CPM_FCC_SRC_THERMAL,
++};
++
+ /* Power Supply access to expose source power information */
+ enum tcpm_psy_online_states {
+ 	TCPM_PSY_OFFLINE = 0,
+@@ -143,9 +152,26 @@
+ 	bool cold_step_high;	/* cold-step 660 mA tier with 100 mV fall hysteresis */
+ 	u32 eff_fv_uv;		/* effective CV for the active path */
+ 	u32 eff_fcc_ua;		/* effective FCC for the active path */
++	int fcc_src;		/* which knob produced eff_fcc_ua */
+ 	u32 last_smb5_fv_uv;
+ 	u32 last_smb5_fcc_ua;
+ 	u32 taper_ticks;	/* sustained CV taper counter */
++
++	/* tunable charge-curve primitives (debugfs, defaults = k81 profile) */
++	bool step_enable;
++	u32 step_v0_mv;
++	u32 step_v1_mv;
++	u32 step_v2_mv;
++	u32 step_fcc_ua[4];
++	u32 taper_vol_hys_mv;
++	u32 taper_done_ua;
++	u32 taper_ticks_limit;
++	u32 topoff_ovp_mv;
++	u32 topoff_dwell_ms;
++	u32 recharge_delta;
++	u32 lowp_mw;
++	u32 lowp_soc;
++	u32 lowp_ms;
+ 	bool slave_cv_off;	/* slave stopped at light CV load */
+ 	/* user charge policy (debugfs) */
+ 	u32 charge_limit;	/* 0 = off, else hold at this SOC */
+@@ -199,16 +225,20 @@
+ 	return sc8551_cpm_tcpm_get(cpm, POWER_SUPPLY_PROP_ONLINE, val);
+ }
+ 
+-/* stock k81 step-charging tiers (cell voltage reported by the gauges) */
+-static u32 sc8551_cpm_step_fcc_ua(int vbat_uv)
++/* step-charging tiers on the reported cell voltage (cell-voltage steps) */
++static u32 sc8551_cpm_step_fcc_ua(struct sc8551_cpm *cpm, int vbat_uv)
+ {
+-	if (vbat_uv < SC8551_CPM_STEP_LOW_UV)
+-		return SC8551_CPM_STEP_LOW_UA;
+-	if (vbat_uv < SC8551_CPM_STEP_MID_UV)
+-		return 12400000;
+-	if (vbat_uv < SC8551_CPM_STEP_HIGH_UV)
+-		return SC8551_CPM_STEP_MID_UA;
+-	return SC8551_CPM_STEP_HIGH_UA;
++	int mv = vbat_uv / 1000;
++
++	if (!cpm->step_enable)
++		return cpm->max_fcc_ua;
++	if (mv < (int)cpm->step_v0_mv)
++		return cpm->step_fcc_ua[0];
++	if (mv < (int)cpm->step_v1_mv)
++		return cpm->step_fcc_ua[1];
++	if (mv < (int)cpm->step_v2_mv)
++		return cpm->step_fcc_ua[2];
++	return cpm->step_fcc_ua[3];
+ }
+ 
+ static int sc8551_cpm_jeita_raw_zone(struct sc8551_cpm *cpm, int temp)
+@@ -288,8 +318,9 @@
+ 				       int vbat_uv, u32 *pump_fv_uv,
+ 				       u32 *smb5_fv_uv, u32 *fcc_ua)
+ {
+-	u32 tier = sc8551_cpm_step_fcc_ua(vbat_uv);
++	u32 tier = sc8551_cpm_step_fcc_ua(cpm, vbat_uv);
+ 	u32 fcc;
++	int src;
+ 
+ 	switch (zone) {
+ 	case 0:
+@@ -297,6 +328,7 @@
+ 		*pump_fv_uv = 0;
+ 		*smb5_fv_uv = 0;
+ 		*fcc_ua = 0;
++		cpm->fcc_src = SC8551_CPM_FCC_SRC_NONE;
+ 		return;
+ 	case 1:
+ 		/* coldest active zone: cold step-charge 1 A / 660 mA */
+@@ -330,17 +362,30 @@
+ 		*smb5_fv_uv = SC8551_CPM_JEITA_WARM_FV_UV;
+ 		break;
+ 	default: /* zone 5 normal fast-charge window */
+-		fcc = min(cpm->charge_fcc_ua, tier);
++		fcc = cpm->charge_fcc_ua;
++		src = SC8551_CPM_FCC_SRC_CHARGE_FCC;
+ 		*pump_fv_uv = cpm->fv_ffc_uv;
+ 		*smb5_fv_uv = cpm->fv_uv;
+ 		break;
+ 	}
+ 
+ 	if (zone != 5) {
++		src = SC8551_CPM_FCC_SRC_JEITA;
+ 		/* cold/warm JEITA limits still obey the voltage tiers */
+-		fcc = min(fcc, min(tier, cpm->charge_fcc_ua));
++		if (tier < fcc) {
++			fcc = tier;
++			src = SC8551_CPM_FCC_SRC_STEP;
++		}
++		if (cpm->charge_fcc_ua < fcc) {
++			fcc = cpm->charge_fcc_ua;
++			src = SC8551_CPM_FCC_SRC_CHARGE_FCC;
++		}
++	} else if (cpm->step_enable && tier < fcc) {
++		fcc = tier;
++		src = SC8551_CPM_FCC_SRC_STEP;
+ 	}
+ 	*fcc_ua = fcc;
++	cpm->fcc_src = src;
+ }
+ 
+ static bool sc8551_cpm_has_pps(int usb_type)
+@@ -950,9 +995,9 @@
+ 	 * recharge SOC for the dwell period, allow fast charge again.
+ 	 */
+ 	if (cpm->topoff &&
+-	    soc <= (int)cpm->topoff_soc - SC8551_CPM_RECHARGE_DELTA &&
++	    soc <= (int)cpm->topoff_soc - (int)cpm->recharge_delta &&
+ 	    time_after(jiffies, cpm->topoff_jiffies +
+-		       msecs_to_jiffies(SC8551_CPM_TOPOFF_DWELL_MS))) {
++		       msecs_to_jiffies(cpm->topoff_dwell_ms))) {
+ 		cpm->topoff = false;
+ 		cpm->pps_tried = false;
+ 		cpm->target_fcc_ua = SC8551_CPM_FCC_START_UA;
+@@ -1115,14 +1160,14 @@
+ 				(cpm->power_mw_smooth * 7 + power_mw) / 8 :
+ 				power_mw;
+ 
+-			if (soc > SC8551_CPM_LOWP_SOC &&
+-			    cpm->power_mw_smooth < SC8551_CPM_LOWP_MW) {
++			if (soc > (int)cpm->lowp_soc &&
++			    cpm->power_mw_smooth < (s64)cpm->lowp_mw) {
+ 				if (!cpm->lowp)
+ 					cpm->lowp_jiffies = jiffies;
+ 				cpm->lowp = true;
+-			} else if (soc <= SC8551_CPM_LOWP_SOC ||
++			} else if (soc <= (int)cpm->lowp_soc ||
+ 				   cpm->power_mw_smooth >
+-				   SC8551_CPM_LOWP_MW + 1000) {
++				   (s64)cpm->lowp_mw + 1000) {
+ 				cpm->lowp = false;
+ 			}
+ 		}
+@@ -1133,9 +1178,9 @@
+ 	 * current has fallen below 2.4 A for ~10 s, hand CV/EOC to the SMB5.
+ 	 */
+ 	if (!cpm->topoff && cpm->cp_on &&
+-	    vbat_mv >= fv_mv - SC8551_CPM_TAPER_VOL_HYS_MV &&
+-	    ibat_ma < SC8551_CPM_TAPER_DONE_UA / 1000) {
+-		if (++cpm->taper_ticks >= SC8551_CPM_TAPER_TICKS) {
++	    vbat_mv >= fv_mv - (int)cpm->taper_vol_hys_mv &&
++	    ibat_ma < (int)(cpm->taper_done_ua / 1000)) {
++		if (++cpm->taper_ticks >= cpm->taper_ticks_limit) {
+ 			cpm->topoff = true;
+ 			cpm->topoff_jiffies = jiffies;
+ 			cpm->pps_tried = true;
+@@ -1149,9 +1194,10 @@
+ 	}
+ 
+ 	if (!cpm->topoff &&
+-	    (soc >= (int)cpm->topoff_soc || vbat_mv >= fv_mv + 20 ||
++	    (soc >= (int)cpm->topoff_soc ||
++	     vbat_mv >= fv_mv + (int)cpm->topoff_ovp_mv ||
+ 	     (cpm->lowp && time_after(jiffies, cpm->lowp_jiffies +
+-				      msecs_to_jiffies(SC8551_CPM_LOWP_MS))))) {
++				      msecs_to_jiffies(cpm->lowp_ms))))) {
+ 		cpm->topoff = true;
+ 		cpm->topoff_jiffies = jiffies;
+ 		cpm->pps_tried = true;
+@@ -1793,6 +1839,228 @@
+ DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_faults_fops, sc8551_cpm_faults_get,
+ 			 NULL, "%llu\n");
+ 
++static void sc8551_cpm_kick(struct sc8551_cpm *cpm)
++{
++	if (READ_ONCE(cpm->auto_mode) && !READ_ONCE(cpm->suspended))
++		mod_delayed_work(system_wq, &cpm->reg_work, 0);
++}
++
++static int sc8551_cpm_fv_set(struct sc8551_cpm *cpm, u32 *field, u64 val)
++{
++	/* SMB5 CV range is 3.60-4.79 V in 10 mV steps. */
++	if (val < 3600000 || val > 4790000 || val % 10000)
++		return -EINVAL;
++	mutex_lock(&cpm->lock);
++	*field = val;
++	mutex_unlock(&cpm->lock);
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++
++static int sc8551_cpm_fv_get(void *data, u64 *val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	*val = cpm->fv_uv;
++	return 0;
++}
++
++static int sc8551_cpm_fv_set_fops(void *data, u64 val)
++{
++	return sc8551_cpm_fv_set(data, &((struct sc8551_cpm *)data)->fv_uv,
++				 val);
++}
++DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_fv_fops, sc8551_cpm_fv_get,
++			 sc8551_cpm_fv_set_fops, "%llu\n");
++
++static int sc8551_cpm_fv_ffc_get(void *data, u64 *val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	*val = cpm->fv_ffc_uv;
++	return 0;
++}
++
++static int sc8551_cpm_fv_ffc_set_fops(void *data, u64 val)
++{
++	return sc8551_cpm_fv_set(data,
++				 &((struct sc8551_cpm *)data)->fv_ffc_uv, val);
++}
++DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_fv_ffc_fops, sc8551_cpm_fv_ffc_get,
++			 sc8551_cpm_fv_ffc_set_fops, "%llu\n");
++
++#define SC8551_CPM_KNOB_FOPS(_name, _field, _min, _max)			\
++	static int sc8551_cpm_##_name##_get(void *data, u64 *val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		*val = READ_ONCE(cpm->_field);				\
++		return 0;						\
++	}								\
++	static int sc8551_cpm_##_name##_set(void *data, u64 val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		if (val < (_min) || val > (_max))			\
++			return -EINVAL;					\
++		WRITE_ONCE(cpm->_field, (u32)val);			\
++		sc8551_cpm_kick(cpm);					\
++		return 0;						\
++	}								\
++	DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_##_name##_fops,		\
++				 sc8551_cpm_##_name##_get,		\
++				 sc8551_cpm_##_name##_set, "%llu\n")
++
++static int sc8551_cpm_step_enable_get(void *data, u64 *val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	*val = cpm->step_enable;
++	return 0;
++}
++
++static int sc8551_cpm_step_enable_set(void *data, u64 val)
++{
++	struct sc8551_cpm *cpm = data;
++
++	cpm->step_enable = !!val;
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_step_enable_fops,
++			 sc8551_cpm_step_enable_get,
++			 sc8551_cpm_step_enable_set, "%llu\n");
++
++static int sc8551_cpm_step_v_set(struct sc8551_cpm *cpm, u32 *field, u64 val)
++{
++	u32 old = *field;
++
++	if (val < 2500 || val > 4800)
++		return -EINVAL;
++	*field = val;
++	if (!(cpm->step_v0_mv < cpm->step_v1_mv &&
++	      cpm->step_v1_mv < cpm->step_v2_mv)) {
++		*field = old;
++		return -EINVAL;
++	}
++	sc8551_cpm_kick(cpm);
++	return 0;
++}
++
++#define SC8551_CPM_STEP_V_FOPS(_name, _field)				\
++	static int sc8551_cpm_##_name##_get(void *data, u64 *val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		*val = cpm->_field;					\
++		return 0;						\
++	}								\
++	static int sc8551_cpm_##_name##_set(void *data, u64 val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		return sc8551_cpm_step_v_set(cpm, &cpm->_field, val);	\
++	}								\
++	DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_##_name##_fops,		\
++				 sc8551_cpm_##_name##_get,		\
++				 sc8551_cpm_##_name##_set, "%llu\n")
++
++SC8551_CPM_STEP_V_FOPS(step_v0, step_v0_mv);
++SC8551_CPM_STEP_V_FOPS(step_v1, step_v1_mv);
++SC8551_CPM_STEP_V_FOPS(step_v2, step_v2_mv);
++
++#define SC8551_CPM_STEP_FCC_FOPS(_name, _idx)				\
++	static int sc8551_cpm_##_name##_get(void *data, u64 *val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		*val = cpm->step_fcc_ua[_idx];				\
++		return 0;						\
++	}								\
++	static int sc8551_cpm_##_name##_set(void *data, u64 val)	\
++	{								\
++		struct sc8551_cpm *cpm = data;				\
++									\
++		if (val > cpm->max_fcc_ua)				\
++			return -EINVAL;					\
++		cpm->step_fcc_ua[_idx] = val;				\
++		sc8551_cpm_kick(cpm);					\
++		return 0;						\
++	}								\
++	DEFINE_DEBUGFS_ATTRIBUTE(sc8551_cpm_##_name##_fops,		\
++				 sc8551_cpm_##_name##_get,		\
++				 sc8551_cpm_##_name##_set, "%llu\n")
++
++SC8551_CPM_STEP_FCC_FOPS(step_fcc0, 0);
++SC8551_CPM_STEP_FCC_FOPS(step_fcc1, 1);
++SC8551_CPM_STEP_FCC_FOPS(step_fcc2, 2);
++SC8551_CPM_STEP_FCC_FOPS(step_fcc3, 3);
++
++SC8551_CPM_KNOB_FOPS(taper_vol_hys, taper_vol_hys_mv, 0, 500);
++SC8551_CPM_KNOB_FOPS(taper_done, taper_done_ua, 0, 8000000);
++SC8551_CPM_KNOB_FOPS(taper_ticks, taper_ticks_limit, 1, 600);
++SC8551_CPM_KNOB_FOPS(topoff_ovp, topoff_ovp_mv, 0, 200);
++SC8551_CPM_KNOB_FOPS(topoff_dwell, topoff_dwell_ms, 0, 3600000);
++SC8551_CPM_KNOB_FOPS(recharge_delta, recharge_delta, 1, 100);
++SC8551_CPM_KNOB_FOPS(lowp_mw, lowp_mw, 0, 100000);
++SC8551_CPM_KNOB_FOPS(lowp_soc, lowp_soc, 0, 100);
++SC8551_CPM_KNOB_FOPS(lowp_ms, lowp_ms, 0, 3600000);
++
++static const char *sc8551_cpm_fcc_src_name(int src)
++{
++	switch (src) {
++	case SC8551_CPM_FCC_SRC_CHARGE_FCC:
++		return "charge_fcc";
++	case SC8551_CPM_FCC_SRC_STEP:
++		return "step";
++	case SC8551_CPM_FCC_SRC_JEITA:
++		return "jeita";
++	case SC8551_CPM_FCC_SRC_THERMAL:
++		return "thermal";
++	default:
++		return "none";
++	}
++}
++
++static int sc8551_cpm_state_show(struct seq_file *s, void *unused)
++{
++	struct sc8551_cpm *cpm = s->private;
++
++	seq_printf(s, "auto=%d force=%d suspended=%d pps_on=%d cp_on=%d\n",
++		   READ_ONCE(cpm->auto_mode), READ_ONCE(cpm->force),
++		   READ_ONCE(cpm->suspended), READ_ONCE(cpm->pps_on),
++		   READ_ONCE(cpm->cp_on));
++	seq_printf(s, "charge_fcc=%u fv=%u fv_ffc=%u\n",
++		   READ_ONCE(cpm->charge_fcc_ua), READ_ONCE(cpm->fv_uv),
++		   READ_ONCE(cpm->fv_ffc_uv));
++	seq_printf(s, "step_enable=%d step_v=%u/%u/%u step_fcc=%u/%u/%u/%u\n",
++		   READ_ONCE(cpm->step_enable), READ_ONCE(cpm->step_v0_mv),
++		   READ_ONCE(cpm->step_v1_mv), READ_ONCE(cpm->step_v2_mv),
++		   READ_ONCE(cpm->step_fcc_ua[0]),
++		   READ_ONCE(cpm->step_fcc_ua[1]),
++		   READ_ONCE(cpm->step_fcc_ua[2]),
++		   READ_ONCE(cpm->step_fcc_ua[3]));
++	seq_printf(s, "taper_vol_hys_mv=%u taper_done_ua=%u taper_ticks=%u\n",
++		   READ_ONCE(cpm->taper_vol_hys_mv),
++		   READ_ONCE(cpm->taper_done_ua),
++		   READ_ONCE(cpm->taper_ticks_limit));
++	seq_printf(s, "topoff_soc=%u topoff_ovp_mv=%u topoff_dwell_ms=%u recharge_delta=%u\n",
++		   READ_ONCE(cpm->topoff_soc), READ_ONCE(cpm->topoff_ovp_mv),
++		   READ_ONCE(cpm->topoff_dwell_ms),
++		   READ_ONCE(cpm->recharge_delta));
++	seq_printf(s, "lowp_mw=%u lowp_soc=%u lowp_ms=%u\n",
++		   READ_ONCE(cpm->lowp_mw), READ_ONCE(cpm->lowp_soc),
++		   READ_ONCE(cpm->lowp_ms));
++	seq_printf(s, "jeita_zone=%d jeita_stopped=%d jeita_limited=%d\n",
++		   READ_ONCE(cpm->jeita_zone), READ_ONCE(cpm->jeita_stopped),
++		   READ_ONCE(cpm->jeita_limited));
++	seq_printf(s, "eff_fv=%u eff_fcc=%u fcc_source=%s\n",
++		   READ_ONCE(cpm->eff_fv_uv), READ_ONCE(cpm->eff_fcc_ua),
++		   sc8551_cpm_fcc_src_name(READ_ONCE(cpm->fcc_src)));
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(sc8551_cpm_state);
++
+ static void sc8551_cpm_debugfs_init(struct sc8551_cpm *cpm)
+ {
+ 	cpm->dbgfs = debugfs_create_dir("sc8551_cp_manager", NULL);
+@@ -1810,6 +2078,48 @@
+ 			    &sc8551_cpm_auto_fops);
+ 	debugfs_create_file("target_fcc", 0600, cpm->dbgfs, cpm,
+ 			    &sc8551_cpm_fcc_fops);
++	debugfs_create_file("charge_fcc", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_fcc_fops);
++	debugfs_create_file("fv_uv", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_fv_fops);
++	debugfs_create_file("fv_ffc_uv", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_fv_ffc_fops);
++	debugfs_create_file("step_enable", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_step_enable_fops);
++	debugfs_create_file("step_v0", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_step_v0_fops);
++	debugfs_create_file("step_v1", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_step_v1_fops);
++	debugfs_create_file("step_v2", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_step_v2_fops);
++	debugfs_create_file("step_fcc0", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_step_fcc0_fops);
++	debugfs_create_file("step_fcc1", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_step_fcc1_fops);
++	debugfs_create_file("step_fcc2", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_step_fcc2_fops);
++	debugfs_create_file("step_fcc3", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_step_fcc3_fops);
++	debugfs_create_file("taper_vol_hys", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_taper_vol_hys_fops);
++	debugfs_create_file("taper_done", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_taper_done_fops);
++	debugfs_create_file("taper_ticks", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_taper_ticks_fops);
++	debugfs_create_file("topoff_ovp", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_topoff_ovp_fops);
++	debugfs_create_file("topoff_dwell", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_topoff_dwell_fops);
++	debugfs_create_file("recharge_delta", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_recharge_delta_fops);
++	debugfs_create_file("lowp_mw", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_lowp_mw_fops);
++	debugfs_create_file("lowp_soc", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_lowp_soc_fops);
++	debugfs_create_file("lowp_ms", 0600, cpm->dbgfs, cpm,
++			    &sc8551_cpm_lowp_ms_fops);
++	debugfs_create_file("state", 0400, cpm->dbgfs, cpm,
++			    &sc8551_cpm_state_fops);
+ 	debugfs_create_file("topoff_soc", 0600, cpm->dbgfs, cpm,
+ 			    &sc8551_cpm_topoff_fops);
+ 	debugfs_create_file("charge_limit", 0600, cpm->dbgfs, cpm,
+@@ -1904,6 +2214,67 @@
+ 		cpm->cutoff_temp = cutoff_temp;
+ 	}
+ 
++	/* tunable charge-curve defaults: the stock k81 profile */
++	cpm->step_enable = true;
++	cpm->step_v0_mv = 3350;
++	cpm->step_v1_mv = 4200;
++	cpm->step_v2_mv = 4450;
++	cpm->step_fcc_ua[0] = 1000000;
++	cpm->step_fcc_ua[1] = cpm->max_fcc_ua;
++	cpm->step_fcc_ua[2] = 10800000;
++	cpm->step_fcc_ua[3] = 6720000;
++	cpm->taper_vol_hys_mv = SC8551_CPM_TAPER_VOL_HYS_MV;
++	cpm->taper_done_ua = SC8551_CPM_TAPER_DONE_UA;
++	cpm->taper_ticks_limit = SC8551_CPM_TAPER_TICKS;
++	cpm->topoff_ovp_mv = 20;
++	cpm->topoff_dwell_ms = SC8551_CPM_TOPOFF_DWELL_MS;
++	cpm->recharge_delta = SC8551_CPM_RECHARGE_DELTA;
++	cpm->lowp_mw = SC8551_CPM_LOWP_MW;
++	cpm->lowp_soc = SC8551_CPM_LOWP_SOC;
++	cpm->lowp_ms = SC8551_CPM_LOWP_MS;
++	{
++		u32 v;
++
++		if (!device_property_read_u32(dev, "step-charge-enable", &v))
++			cpm->step_enable = !!v;
++		if (!device_property_read_u32(dev, "step-v0-millivolt", &v))
++			cpm->step_v0_mv = v;
++		if (!device_property_read_u32(dev, "step-v1-millivolt", &v))
++			cpm->step_v1_mv = v;
++		if (!device_property_read_u32(dev, "step-v2-millivolt", &v))
++			cpm->step_v2_mv = v;
++		if (!device_property_read_u32(dev, "step-fcc0-microamp", &v))
++			cpm->step_fcc_ua[0] = v;
++		if (!device_property_read_u32(dev, "step-fcc1-microamp", &v))
++			cpm->step_fcc_ua[1] = v;
++		if (!device_property_read_u32(dev, "step-fcc2-microamp", &v))
++			cpm->step_fcc_ua[2] = v;
++		if (!device_property_read_u32(dev, "step-fcc3-microamp", &v))
++			cpm->step_fcc_ua[3] = v;
++		if (!device_property_read_u32(dev,
++					      "taper-voltage-hysteresis-millivolt",
++					      &v))
++			cpm->taper_vol_hys_mv = v;
++		if (!device_property_read_u32(dev, "taper-done-microamp", &v))
++			cpm->taper_done_ua = v;
++		if (!device_property_read_u32(dev, "taper-ticks", &v) && v)
++			cpm->taper_ticks_limit = v;
++		if (!device_property_read_u32(dev, "topoff-ovp-millivolt", &v))
++			cpm->topoff_ovp_mv = v;
++		if (!device_property_read_u32(dev, "topoff-dwell-millisecond",
++					      &v))
++			cpm->topoff_dwell_ms = v;
++		if (!device_property_read_u32(dev, "recharge-delta-percent",
++					      &v) && v)
++			cpm->recharge_delta = v;
++		if (!device_property_read_u32(dev, "lowp-milliwatt", &v))
++			cpm->lowp_mw = v;
++		if (!device_property_read_u32(dev, "lowp-soc-percent", &v))
++			cpm->lowp_soc = v;
++		if (!device_property_read_u32(dev, "lowp-millisecond", &v))
++			cpm->lowp_ms = v;
++	}
++
+ 	cpm->tcpm = devm_power_supply_get_by_reference(dev, "power-supplies");
+ 	if (!cpm->tcpm)
+ 		return -EPROBE_DEFER;

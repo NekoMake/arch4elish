@@ -1,0 +1,368 @@
+From: elish <elish@localhost>
+Subject: [PATCH] power: supply: elish: align SMB5 float, recharge and termination
+
+Port the stock k81 PM8150B SMB5 direct-charge settings to the mainline
+qcom_smbx driver:
+
+- default the SMB5 float voltage to the non-FFC 4.45 V target from DT
+  instead of the 4.50 V battery design maximum;
+- program the 4.40 V VBAT-based auto-recharge threshold (ADC raw 0x584e)
+  and the 180 mA termination current (ADC raw 0xfdb3, 50 mA low threshold,
+  sample-count mode) when DT provides them;
+- clamp SMB5 fast-charge current to the PM8150B 8 A rating instead of
+  accepting 12.4 A through the pps-enable bypass;
+- expose writable CONSTANT_CHARGE_VOLTAGE and CONSTANT_CHARGE_CURRENT
+  properties so the charge-pump manager can apply JEITA FV/FCC limits to
+  the SMB5 direct path.
+
+---
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -13,6 +13,7 @@
+ #include <linux/iio/consumer.h>
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
++#include <linux/math64.h>
+ #include <linux/minmax.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+@@ -79,6 +80,7 @@
+ #define BAT_OV_ECC_BIT					BIT(4)
+ #define I_TERM_BIT					BIT(3)
+ #define AUTO_RECHG_BIT					BIT(2)
++#define RECHG_MASK					GENMASK(2, 1)
+ #define EN_ANALOG_DROP_IN_VBATT_BIT			BIT(1)
+ #define CHARGER_INHIBIT_BIT				BIT(0)
+ 
+@@ -88,9 +90,26 @@
+ #define FAST_CHARGE_CURRENT_CFG				0x61
+ #define FAST_CHARGE_CURRENT_SETTING_MASK		GENMASK(7, 0)
+ 
++#define CHGR_ADC_ITERM_UP_THD_MSB			0x67
++#define CHGR_ADC_ITERM_UP_THD_LSB			0x68
++#define CHGR_ADC_ITERM_LO_THD_MSB			0x69
++#define CHGR_ADC_ITERM_LO_THD_LSB			0x6A
++
++#define CHGR_NO_SAMPLE_TERM_RCHG_CFG			0x6B
++#define NO_OF_SAMPLE_FOR_RCHG_SHIFT			2
++#define NO_OF_SAMPLE_FOR_RCHG_MASK			GENMASK(3, 2)
++
++#define CHGR_ADC_TERM_CFG				0x6C
++#define TERM_BASED_ON_SYNC_CONV_OR_SAMPLE_CNT		BIT(0)
++#define TERM_BASED_ON_SYNC_CONV				0
++#define TERM_BASED_ON_SAMPLE_CNT			1
++
+ #define FLOAT_VOLTAGE_CFG				0x70
+ #define FLOAT_VOLTAGE_SETTING_MASK			GENMASK(7, 0)
+ 
++#define CHGR_ADC_RECHARGE_THRESHOLD_MSB			0x7E
++#define CHGR_ADC_RECHARGE_THRESHOLD_LSB			0x7F
++
+ #define SMB2_FG_UPDATE_CFG_2_SEL			0x7D
+ #define SOC_LT_OTG_THRESH_SEL_BIT			BIT(3)
+ #define SMB2_SOC_LT_CHG_RECHARGE_THRESH_SEL_BIT		BIT(2)
+@@ -372,6 +391,12 @@
+ #define DCP_CURRENT_UA					1500000
+ #define CURRENT_MAX_UA					DCP_CURRENT_UA
+ 
++/* PM8150B SMB5 ADC termination / recharge thresholds */
++#define SMB5_ITERM_LIMIT_MA				10000
++#define SMB5_ADC_ITERM_MASK				32767
++#define SMB5_VBAT_ADC_DIVISOR				194637
++#define SMB5_ITERM_LOW_UA				50000
++
+ /* PMI8998 registers represent current in increments of 1/40th of an amp. */
+ #define SMB2_CURRENT_STEP_UA				25000
+ /* clang-format on */
+@@ -450,6 +475,11 @@
+ 
+ 	struct power_supply *chg_psy;
+ 	bool mipps_enable;
++	u32 non_ffc_fv_uv;
++	u32 recharge_vbat_uv;
++	u32 term_current_ua;
++	u32 float_voltage_uv;
++	u32 fast_charge_current_ua;
+ };
+ 
+ struct smb_match_data {
+@@ -474,6 +504,8 @@
+ 	POWER_SUPPLY_PROP_CURRENT_MAX,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+ 	POWER_SUPPLY_PROP_STATUS,
+ 	POWER_SUPPLY_PROP_HEALTH,
+ 	POWER_SUPPLY_PROP_ONLINE,
+@@ -711,6 +743,126 @@
+ 				  ICL_OVERRIDE_AFTER_APSD_BIT);
+ }
+ 
++static int smb_set_float_voltage(struct smb_chip *chip, unsigned int uv)
++{
++	const struct smb_match_data *match_data = chip->match_data;
++	unsigned int sel;
++	int rc;
++
++	if (uv < match_data->fv_min_uv || uv > match_data->fv_max_uv)
++		return -EINVAL;
++
++	sel = (uv - match_data->fv_min_uv) / match_data->fv_step_uv;
++	rc = regmap_update_bits(chip->regmap,
++				chip->base + FLOAT_VOLTAGE_CFG,
++				FLOAT_VOLTAGE_SETTING_MASK, sel);
++	if (!rc)
++		chip->float_voltage_uv = match_data->fv_min_uv +
++					 sel * match_data->fv_step_uv;
++	return rc;
++}
++
++static int smb_set_fast_charge_current(struct smb_chip *chip,
++				       unsigned int ua)
++{
++	const struct smb_match_data *match_data = chip->match_data;
++	unsigned int max_ua, sel;
++	int rc;
++
++	max_ua = match_data->fcc_step_ua * FAST_CHARGE_CURRENT_SETTING_MASK;
++	if (ua > max_ua)
++		return -EINVAL;
++	/* PM8150B SMB5 fast-charge current is rated to 8 A. */
++	if (ua > match_data->fcc_max_ua)
++		ua = match_data->fcc_max_ua;
++
++	sel = ua / match_data->fcc_step_ua;
++	rc = regmap_update_bits(chip->regmap,
++				chip->base + FAST_CHARGE_CURRENT_CFG,
++				FAST_CHARGE_CURRENT_SETTING_MASK, sel);
++	if (!rc)
++		chip->fast_charge_current_ua = sel * match_data->fcc_step_ua;
++	return rc;
++}
++
++static int smb5_program_iterm(struct smb_chip *chip, u32 high_ua)
++{
++	s32 high_ma = high_ua / 1000;
++	s16 raw_hi, raw_lo;
++	int rc;
++
++	if (high_ma > SMB5_ITERM_LIMIT_MA)
++		return -EINVAL;
++
++	/*
++	 * SMB5 ADC charge current is negative while charging; the vendor
++	 * driver encodes the high termination threshold with that sign.
++	 */
++	raw_hi = (s16)div_s64((s64)(-high_ma) * SMB5_ADC_ITERM_MASK,
++			      SMB5_ITERM_LIMIT_MA);
++	raw_lo = (s16)div_s64((s64)(SMB5_ITERM_LOW_UA / 1000) *
++			      SMB5_ADC_ITERM_MASK, SMB5_ITERM_LIMIT_MA);
++
++	rc = regmap_update_bits(chip->regmap,
++				chip->base + CHGR_ADC_TERM_CFG,
++				TERM_BASED_ON_SYNC_CONV_OR_SAMPLE_CNT,
++				TERM_BASED_ON_SAMPLE_CNT);
++	if (rc)
++		return rc;
++
++	rc = regmap_write(chip->regmap,
++			  chip->base + CHGR_ADC_ITERM_UP_THD_MSB,
++			  (u16)raw_hi >> 8);
++	if (rc)
++		return rc;
++	rc = regmap_write(chip->regmap,
++			  chip->base + CHGR_ADC_ITERM_UP_THD_LSB,
++			  (u16)raw_hi & 0xff);
++	if (rc)
++		return rc;
++	rc = regmap_write(chip->regmap,
++			  chip->base + CHGR_ADC_ITERM_LO_THD_MSB,
++			  (u16)raw_lo >> 8);
++	if (rc)
++		return rc;
++	return regmap_write(chip->regmap,
++			    chip->base + CHGR_ADC_ITERM_LO_THD_LSB,
++			    (u16)raw_lo & 0xff);
++}
++
++static int smb5_program_recharge(struct smb_chip *chip, u32 recharge_uv)
++{
++	u64 raw;
++	u16 val;
++	int rc;
++
++	/* VBAT_TO_VRAW_ADC(): mV * 1e6 / 194637 */
++	raw = div_u64((u64)(recharge_uv / 1000) * 1000000ULL,
++		      SMB5_VBAT_ADC_DIVISOR);
++	if (raw > 0xffff)
++		return -ERANGE;
++	val = (u16)raw;
++
++	rc = regmap_update_bits(chip->regmap, chip->base + CHGR_CFG2,
++				RECHG_MASK, AUTO_RECHG_BIT);
++	if (rc)
++		return rc;
++	rc = regmap_update_bits(chip->regmap,
++				chip->base + CHGR_NO_SAMPLE_TERM_RCHG_CFG,
++				NO_OF_SAMPLE_FOR_RCHG_MASK,
++				2 << NO_OF_SAMPLE_FOR_RCHG_SHIFT);
++	if (rc)
++		return rc;
++	rc = regmap_write(chip->regmap,
++			  chip->base + CHGR_ADC_RECHARGE_THRESHOLD_MSB,
++			  val >> 8);
++	if (rc)
++		return rc;
++	return regmap_write(chip->regmap,
++			    chip->base + CHGR_ADC_RECHARGE_THRESHOLD_LSB,
++			    val & 0xff);
++}
++
+ static void smb_status_change_work(struct work_struct *work)
+ {
+ 	unsigned int charger_type, current_ua;
+@@ -897,6 +1049,12 @@
+ 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+ 		return smb_get_iio_chan(chip, chip->usb_in_v_chan,
+ 					 &val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		val->intval = chip->float_voltage_uv;
++		return 0;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++		val->intval = chip->fast_charge_current_ua;
++		return 0;
+ 	case POWER_SUPPLY_PROP_ONLINE:
+ 		return smb_get_prop_usb_online(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_STATUS:
+@@ -923,6 +1081,14 @@
+ 					  USBIN_SUSPEND_BIT, !val->intval);
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+ 		return smb_set_current_limit(chip, val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		if (val->intval < 0)
++			return -EINVAL;
++		return smb_set_float_voltage(chip, val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++		if (val->intval < 0)
++			return -EINVAL;
++		return smb_set_fast_charge_current(chip, val->intval);
+ 	default:
+ 		dev_err(chip->dev, "No setter for property: %d\n", psp);
+ 		return -EINVAL;
+@@ -935,6 +1101,8 @@
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 		return 1;
+ 	default:
+ 		return 0;
+@@ -1021,7 +1189,9 @@
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Failed to get battery info\n");
+ 
+-	if (smb_batt_info_has_prop(batt_info,
++	if (chip->gen == SMB5 && chip->non_ffc_fv_uv) {
++		float_voltage_uv = chip->non_ffc_fv_uv;
++	} else if (smb_batt_info_has_prop(batt_info,
+ 				   POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX)) {
+ 		float_voltage_uv = batt_info->constant_charge_voltage_max_uv;
+ 	} else if (smb_batt_info_has_prop(batt_info,
+@@ -1056,6 +1226,8 @@
+ 					   "could not set float voltage\n");
+ 			goto out_put_batt_info;
+ 		}
++		chip->float_voltage_uv = match_data->fv_min_uv +
++					 float_voltage_sel * match_data->fv_step_uv;
+ 	}
+ 
+ 	if (chip->gen == SMB5) {
+@@ -1066,13 +1238,8 @@
+ 		else
+ 			fast_charge_current_ua = DCP_CURRENT_UA;
+ 
+-		if (fast_charge_current_ua > match_data->fcc_max_ua && !chip->mipps_enable) {
+-			rc = dev_err_probe(chip->dev, -EINVAL,
+-					   "fast charge current %d uA exceeds %u uA\n",
+-					   fast_charge_current_ua,
+-					   match_data->fcc_max_ua);
+-			goto out_put_batt_info;
+-		}
++		if (fast_charge_current_ua > match_data->fcc_max_ua)
++			fast_charge_current_ua = match_data->fcc_max_ua;
+ 
+ 		fast_charge_current_sel = fast_charge_current_ua /
+ 			match_data->fcc_step_ua;
+@@ -1085,6 +1252,26 @@
+ 					   "could not set fast charge current\n");
+ 			goto out_put_batt_info;
+ 		}
++		chip->fast_charge_current_ua =
++			fast_charge_current_sel * match_data->fcc_step_ua;
++
++		if (chip->term_current_ua) {
++			rc = smb5_program_iterm(chip, chip->term_current_ua);
++			if (rc < 0) {
++				rc = dev_err_probe(chip->dev, rc,
++						   "could not set termination current\n");
++				goto out_put_batt_info;
++			}
++		}
++
++		if (chip->recharge_vbat_uv) {
++			rc = smb5_program_recharge(chip, chip->recharge_vbat_uv);
++			if (rc < 0) {
++				rc = dev_err_probe(chip->dev, rc,
++						   "could not set recharge threshold\n");
++				goto out_put_batt_info;
++			}
++		}
+ 
+ 		rc = smb_set_current_limit(chip, SDP_CURRENT_UA);
+ 		if (rc < 0) {
+@@ -1096,14 +1283,13 @@
+ 		if (program_float_voltage)
+ 			dev_info(chip->dev,
+ 				 "charge limits: float=%u uV fast=%u uA input=%u uA\n",
+-				 match_data->fv_min_uv +
+-				 float_voltage_sel * match_data->fv_step_uv,
+-				 fast_charge_current_sel * match_data->fcc_step_ua,
++				 chip->float_voltage_uv,
++				 chip->fast_charge_current_ua,
+ 				 SDP_CURRENT_UA);
+ 		else
+ 			dev_info(chip->dev,
+ 				 "charge limits: float=firmware fast=%u uA input=%u uA\n",
+-				 fast_charge_current_sel * match_data->fcc_step_ua,
++				 chip->fast_charge_current_ua,
+ 				 SDP_CURRENT_UA);
+ 	}
+ 
+@@ -1446,6 +1632,12 @@
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Couldn't read base address\n");
+ 	chip->mipps_enable = device_property_read_bool(chip->dev, "xiaomi,pps-enable");
++	device_property_read_u32(chip->dev, "xiaomi,non-ffc-fv-microvolt",
++				 &chip->non_ffc_fv_uv);
++	device_property_read_u32(chip->dev, "xiaomi,recharge-vbat-microvolt",
++				 &chip->recharge_vbat_uv);
++	device_property_read_u32(chip->dev, "xiaomi,term-current-microamp",
++				 &chip->term_current_ua);
+ 
+ 	chip->usb_in_v_chan = devm_iio_channel_get(chip->dev, "usbin_v");
+ 	if (IS_ERR(chip->usb_in_v_chan))
+--- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
+@@ -1262,6 +1262,10 @@
+ &pm8150b_charger {
+ 	monitored-battery = <&battery>;
+ 	xiaomi,pps-enable;
++	/* Stock non-FFC float, auto-recharge and termination settings. */
++	xiaomi,non-ffc-fv-microvolt = <4450000>;
++	xiaomi,recharge-vbat-microvolt = <4400000>;
++	xiaomi,term-current-microamp = <180000>;
+ 	status = "okay";
+ };
+ 
