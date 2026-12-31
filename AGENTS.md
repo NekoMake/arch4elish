@@ -120,6 +120,11 @@ linux       ext4，LABEL=kupfer_root（root.img，约 7.62 GiB 起）
     `sha256sum -c SHA256SUMS`、GPG 签名与最新标签解析，设备端
     `/etc/pacman.d/elish-mirrorlist` 由 `elish-update` 自动切到新标签（必要时用
     `--tag` 固定/回滚），并在 `TODO.md` 记录版本与验证结果。
+13. **打包镜像前先问用户是否顺手更新软件源。** 执行 `kupferbootstrap image build`
+    前必须主动询问用户：“要不要顺手把源更新一下？”（即同步真相源、编译变更包并通过
+    `tools/repo/release.sh` 发布新的 `[elish]` Release）。用户同意时先完成发包再构建
+    镜像，使新镜像包含最新包；用户只要镜像时跳过发包。未获用户明确确认不得自动发布
+    GitHub Release。
 
 ## 3. 目录、真相源与私有文件
 
@@ -213,6 +218,7 @@ kupferbootstrap packages build --arch aarch64 --force device/device-sm8250-xiaom
 kupferbootstrap packages build --arch aarch64 --force device/elish-boot-splash
 
 # 完整镜像（sudo -E 保留 PATH）
+# 先问用户是否顺手同步并发布新的 [elish] 软件源，确认后再执行
 sudo -E env "PATH=$PATH" kupferbootstrap image build
 sudo -E env "PATH=$PATH" kupferbootstrap image build nosplash
 sudo -E env "PATH=$PATH" kupferbootstrap image build --esp-size-mb 320
