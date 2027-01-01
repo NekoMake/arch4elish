@@ -28,6 +28,7 @@
   - `/sys/module/snd_soc_sm8250/parameters/left_slot`=0、`right_slot`=1；`elish-speaker` active，日志 `8/8 factory resistances adopted by DSP; playback unmuted`。
   - regmap `0x4820` 读回：`i2c1`（`B*` 右侧）`1-0040/1-0041/1-0042/1-0043` 全为 `0x101`；`i2c3`（`T*` 左侧）`3-0040/3-0041/3-0042/3-0043` 全为 `0x100`，左右分组与 slot 映射符合预期。
   - `pw-play --target alsa_output.platform-sound.HiFi__Speaker__sink` 播放 48 kHz 立体声 1 kHz 仅左/仅右测试音均成功。
+  - 以 150 Hz 低频脉冲分别仅播左/仅播右并触摸确认：左声道对应平板左侧扬声器、右声道对应右侧扬声器，用户确认正常；整首立体声歌曲播放也正常（900 Hz 高频在低音量下不易感知，扫频/白噪声正常）。
 - 此前 2026-12-19 按 `name_prefix[1]` 分组的记录已被本段取代。
 
 ## 2026-12-19：左右声道/TDM slot 映射修复（代码已改，待上机验证）
