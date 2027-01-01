@@ -2,6 +2,25 @@
 
 > 更新: 2027-01-01。设备当前已迁移到 **kShim + UEFI 双系统**（Android 活动槽 A 合体 boot，Linux 内核 `7.3.8-NekoMake-ysarch-20261231`，Denial + GDM 51.2）；当前默认通过请求页在 Android 与 UEFI/Linux 间切换。旧 B 槽 `aboot.img` 方案已被替换。
 
+## 2027-01-01 CPU hard lockup 与 ramoops 跨重启排查（实机复现；修复待验证）
+
+- [x] **复现与排除 GPU fault（CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261231`，`linux-sm8250 7.3.8-6`，Mesa/vulkan-freedreno `1:26.3.3-1`）**：纯 CPU、纯 GPU、一般 CPU/内存组合未触发；高内存压测（多进程分配/逐页触碰 + CPU + Vulkan/GLES 视频负载）复现 KMS presentation 超时、CPU hard lockup / RCU stall 和设备失联。已见调用栈集中在 `vmstat_update`、`refresh_cpu_vm_stats`、`lru_add_drain_per_cpu` 与相关等待路径；多次启动中没有 `msm/adreno` GPU fault/hang/reset。暂不升级 GPU 驱动，根因仍未最终拆分确认。
+- [x] **pstoreculate 问题记录**：当前 DT ramoops 区域为 `0xb0000000..0xb03fffff`（512 × 4 KiB dmesg + 2 MiB console），每次启动都有 `uncorrectable error in header`、`error in header`，正常重启与失联后 `/sys/fs/pstore` 都为空，没能取到失联时 panic dump。`no-map` 节点未设置 `mem-type`，ramoops 已默认用 `pgprot_writecombine`（不是普通可缓存映射）；不能简单归结为缺 `mem-type=1`。
+- [x] **排除已知显示/启动组件直接覆盖**：EFI map 把 `0xb0000000` 列为 Conventional；kShim 正常路径发现/回退的显示预留为 `0x9c000000` / ABL `cont_splash`（不是 `0xb0000000`），Linux simpledrm 来自 UEFI GOP，未见 `/chosen` simple-framebuffer 或 kShim framebuffer 注入节点；当前 kShim `CONFIG_KSHIM_UI_SCRATCH_SIZE=0` 且无 display reservation 时不会启用 scratch。残留 4 MiB 中存在疑似 DDR 训练/位图图案，但具体来源仍未确认。
+- [ ] **暂停未验证的换地址方案**：`pkgbuilds/linux/sm8250/0044-arm64-dts-qcom-elish-move-ramoops-to-high-memory.patch` 仅是未跟踪实验草稿，未加入 PKGBUILD、未构建、未部署。`0x200000000` 属于 EFI Conventional；EFI stub 的 KASLR/initrd 分配不按 DT `reserved-memory` 避开该区，不能宣称安全。下一步优先用 Android 原厂 ramoops/pstore 跨重启作为 DDR 是否保留、启动链是否破坏的对照，再选安全预留方案；期间不得再以 `/dev/mem` 读取 reserved/MMIO 验证（一次探测已导致 CPU hard lockup/重启）。
+- [x] **改用 netconsole 保留崩溃日志（2027-01-01 实机验证）**：平板 `usb0` 的 USB gadget 与 `wlp1s0` 的 ath11k 均未实现 `ndo_poll_controller`，不能保证所有 CPU 完全锁死后继续发包，但普通 netpoll/netconsole 发送可用。电脑 UDP:6666 接收器持续写 `/tmp/opencode/elish-netconsole.log`；平板运行时加载 `netconsole`，设置 `kernel.printk="8 4 1 7"`，测试消息已实际接收。再次运行 60 秒组合压测后立即复现失联，电脑落盘获得 `watchdog: CPU3: Watchdog detected hard LOCKUP on cpu 4`、CPU4 对 NMI 10 秒无响应及 CPU3 backtrace 开头；多核锁死后 USB 网络停止，后续栈未发完。该通道不依赖 ramoops/重启后 RAM 保留，后续优先分析 netconsole 原始日志。
+- 设备当前临时保留 `deviceinfo_kernel_cmdline` 的 `efi=debug`（用于读 EFI map，备份 `/etc/kupfer/deviceinfo.bak`）；`kernel.hardlockup_panic=1`、`kernel.hardlockup_all_cpu_backtrace=1`、softlockup/hung-task backtrace 与 netconsole 仅运行时设置，重启后需重设。本次 netconsole 复现后设备失联，未由代理重启。
+
+## 2027-01-01 扬声器声道分组与右声道 slot 修复（实机验证：CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20270101`）
+
+- [x] **复核右声道无声与上方两个喇叭同时响的根因（设备实测，CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261231` / `linux-sm8250 7.3.8-6` / `device-sm8250-common 0.1-16`）**：用 `pw-play --target alsa_output.platform-sound.HiFi__Speaker__sink` 播放 48 kHz 立体声 1 kHz 单声道测试音并临时写 `/sys/module/snd_soc_sm8250/parameters/{left,right}_slot`（测试后恢复）：
+  - 仅左声道 + `left_slot=0`：有声；仅右声道 + `right_slot=2`（`elish-speaker` 启动覆盖值）：无声；仅右声道 + 全部功放 `slot=1`（`0x101`）：有声。
+  - 仅右声道 + `left_slot=0, right_slot=1` + 旧 `name_prefix[1]` 分组：用户确认上方两个扬声器（`TRH`/`TRL`）有声。
+  - 结论：本机当前 TDM 配置下 slot 0=左、slot 1=右（参考仓库的 `0x02=右` 不适用）；物理分组应为 `i2c3` 的 `T*` 左、`i2c1` 的 `B*` 右；旧补丁按 `name_prefix[1]` 把每排拆成左右各半，且 `elish-speaker` 写 `right_slot=2` 导致默认右声道无声。
+- [x] **修复代码**：`0001-sm8250-per-codec-tdm-slots.patch` 改为 `j < 4 ? left_slot : right_slot`（DT `sound-dai` 顺序前 4 个 `T*`、后 4 个 `B*`），默认 `right_slot=1`，`linux-sm8250` bump `pkgrel=7`；`rootfs/usr/lib/elish-speaker` 启动写 `left_slot=0, right_slot=1`，`rootfs/etc/modprobe.d/50-snd-soc-sm8250.conf` 注释同步，`tools/audio/sync-package.py` 同步到 `device-sm8250-common` 并 bump `pkgrel=17`。
+- [x] **主机验证**：`patch -Np1 --fuzz=0` 应用通过；交叉编译 `sound/soc/qcom/sm8250.o` 通过；`python3 -m py_compile rootfs/usr/lib/elish-speaker`、`python3 tools/audio/test-speaker.py`（9 项）、`tools/audio/sync-package.py --check`、`tools/rootfs/sync-package.py --check` 通过。
+- [x] **实机验证（2027-01-01，CSOT+FPC）**：构建并安装 `linux-sm8250 7.3.8-7`（`7.3.8-NekoMake-ysarch-20270101`）与 `device-sm8250-common 0.1-17`，内核 hook 重建 initramfs 并更新 ESP，重启进入新内核。`left_slot=0`/`right_slot=1`，`elish-speaker` active 且日志 `8/8 factory resistances adopted by DSP; playback unmuted`。regmap `0x4820`：`i2c1` 的 `B*`（`1-0040..43`）全为 `0x101`，`i2c3` 的 `T*`（`3-0040..43`）全为 `0x100`。`pw-play` 播放仅左/仅右 1 kHz 测试音均成功。
+
 ## 2027-01-01 Denial Panel 布局与启动切换修复（实机验证：CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261231`）
 
 - [x] **面板首次进入/缩放后卡片缩成半宽修复（上游 `denial-apps-gpui` 提交 `6295bd4`）**：根因是 GPUI `cull_offscreen` 在窗口缩放或切页时按旧缓存盒子尺寸重排重新进入视口的子元素；面板窗口默认 1000×720，被桌面最大化后视口外卡片保留旧宽度（668px 而非 948px），切换扩展页还会沿用上一页卡片高度。修复为移除 `sidebar-scroll`/`page-scroll`/`narrow-scroll` 的 `.cull_offscreen()`（面板页面较短，无需离屏裁剪）。主机 GPUI 布局探针在 1000×720→1280×800 及扩展页往返切换后确认所有 island 宽度 948px、高度与首开一致。已推送到 `minecraft1024a/denial-apps-gpui` `main`，GitHub Actions 构建并发布 `denial-panel-0.1.0.r25.g6295bd4-1-aarch64.pkg.tar.zst`（SHA256 `186e72d723ee8a73cfc1eaf36ba1cb943eca3d4184b9903b72eddc89210eb84b`）。
@@ -324,8 +343,8 @@
 - [x] 定位并临时验证 0010：显式配置 CS35L41 component PLL，8 颗 PUP 超时消失，用户反馈声音工作。
 - [x] PKGBUILD 接入 0010、pkgrel=3；详情及证据见 docs/HANDOFF-SPEAKER.md 和 diagnostics/speaker/。
 - [x] 持久安装修复：正式 linux-sm8250 7.2.0-3 已构建、安装、更新 boot_b 并重启验证；8 颗 PLL=0x670、GLOBAL_EN=1，PUP/Wake 错误均为 0。
-- [x] 2026-12-19 修复 0001/0010 声道映射（代码）：按 `name_prefix[1]` 区分左右（`L`→slot0，`R`→slot1），删除错误的 I2C 地址解析；CPU `tdm_slot_offset` 改为 `{0..7}` 与 `rx_mask=0x03` 对齐；aarch64 编译 `sm8250.o` 通过，PKGBUILD pkgrel=9；已构建 `linux-sm8250 7.2.0-9` 并同步 `artifacts/`。
-- [ ] 验证并修正左右声道/各功放 slot 映射（当前代码已修，待构建内核包上机读回 0x4820 并听音确认）。
+- [x] 2026-12-19 修复 0001/0010 声道映射（代码）：按 `name_prefix[1]` 区分左右（`L`→slot0，`R`→slot1），删除错误的 I2C 地址解析；CPU `tdm_slot_offset` 改为 `{0..7}` 与 `rx_mask=0x03` 对齐；aarch64 编译 `sm8250.o` 通过，PKGBUILD pkgrel=9；已构建 `linux-sm8250 7.2.0-9` 并同步 `artifacts/`。（历史；2027-01-01 已由顶部修复取代：改为按 DAI 顺序 `j<4` 分组，`right_slot=1`。）
+- [x] 验证并修正左右声道/各功放 slot 映射（2027-01-01 实机验证：内核 `7.3.8-NekoMake-ysarch-20270101` / `linux-sm8250 7.3.8-7`，`device-sm8250-common 0.1-17`；`j<4` 分组 + `right_slot=1`，`0x4820` 左侧 `0x100`、右侧 `0x101`，左右测试音播放成功）。
 - [ ] **设备内置麦克风采集异常 / 声学测量**：主线 WCD938x 采集源（`alsa_input.platform-sound.HiFi__Mic__source`）空闲时输出满幅宽带噪声（归一化 RMS≈0.40、峰值±1.0），无法用于扬声器响度 A/B；需排查 UCM capture 路由、ADC 上电/增益、SWR 配置。临时方案：用主机麦克风（USB2.0 Device Mono / Built-in Audio Analog Stereo）在播放测试音时做声学测量。
 
 - [x] 扬声器停止播放阶段 POST_PMD Main AMP event failed=-110（0016 已处理，7.2.0-7 实测无错误；启动 PUP 问题更早已解决）。

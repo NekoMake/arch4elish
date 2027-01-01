@@ -7,6 +7,29 @@
 
 > **最终状态（2026-12-20）**：本交接文档记录的是 2026-12-12～19 的无声/PLL/声道映射排查历史。后续已完成：内核 `linux-sm8250 7.2.0-13`（`0018`/`0019` 修复 FE/BE 位宽与 `S32_LE` MSB-24 对齐）、Linux 侧 LADSPA 压缩/限幅插件与默认 `PLAYBACK_DIGITAL_VOLUME = 800`（`device-sm8250-common 0.1-14`）、`pipewire-pulse 1:1.6.12-4` / `wireplumber 0.5.21-3` / `libpulse 17.0+r134+g77d25a1e6-5` 分段音量映射（`-5` 修复重建库 RUNPATH，恢复桌面 Denial 的 `dlopen("libpulse.so.0")`）。当前配置、10%–100% 实测、Android HAL 压缩排查与风险说明见 [speaker-volume-control.md](speaker-volume-control.md)、[speaker-compression-investigation.md](speaker-compression-investigation.md)、[speaker-low-volume-analysis.md](speaker-low-volume-analysis.md)。
 
+## 2027-01-01 声道复核与修复（已实机验证）
+
+- 设备：Xiaomi Pad 5 Pro（CSOT+FPC），内核 `7.3.8-NekoMake-ysarch-20261231`（`linux-sm8250 7.3.8-6`，`device-sm8250-common 0.1-16`）。
+- 实测（`pw-play --target alsa_output.platform-sound.HiFi__Speaker__sink`，48 kHz 立体声 1 kHz 测试音，仅左/仅右声道；运行时临时写 `/sys/module/snd_soc_sm8250/parameters/{left,right}_slot`，每次测试后恢复）：
+  - 仅左声道 + `left_slot=0`：有声。
+  - 仅右声道 + `right_slot=2`（`elish-speaker` 启动写入值；分组或全部功放）：无声；播放期间 `1-0040..43` 的 `0x4820` 为 `0x100/0x102` 交替（按 `name_prefix[1]` 分组）。
+  - 仅右声道 + 全部功放 `left_slot=1, right_slot=1`（`0x101`）：有声。
+  - 仅右声道 + `left_slot=0, right_slot=1` + 旧前缀分组：用户确认上方两个扬声器（`TRH`/`TRL`）有声。
+- 结论：
+  1. 本机当前 8-slot/32-bit TDM 配置下，`0x4820` 的 slot 0 为左、slot 1 为右；参考仓库的 `0x02=右` 不适用。
+  2. 物理分组应按 I2C 总线/DT 顺序：`i2c3` 的 `T*`（`TRH/TLH/TLL/TRL`）为左，`i2c1` 的 `B*`（`BRH/BLH/BRL/BLL`）为右；按 `name_prefix[1]` 会把每排拆成左右各半（`TRH/TRL` 与 `BRH/BRL` 被分到右声道）。
+  3. `elish-speaker` 启动时把 `right_slot` 覆盖为 `2`，是默认右声道完全无声的直接原因。
+- 修复（2027-01-01，仓库代码）：
+  - `pkgbuilds/linux/sm8250/0001-sm8250-per-codec-tdm-slots.patch` 改为 `j < 4 ? left_slot : right_slot`（DT `sound-dai` 顺序前 4 个为 `T*`、后 4 个为 `B*`），默认 `right_slot=1`；`linux-sm8250` bump `pkgrel=7`。
+  - `rootfs/usr/lib/elish-speaker` 启动写 `left_slot=0, right_slot=1`；`rootfs/etc/modprobe.d/50-snd-soc-sm8250.conf` 注释同步；`tools/audio/sync-package.py` 同步到 `device-sm8250-common` 并 bump `pkgrel=17`。
+- 主机验证：补丁 `patch -Np1 --fuzz=0` 应用通过；交叉编译 `sound/soc/qcom/sm8250.o` 通过；`python3 -m py_compile`、`tools/audio/test-speaker.py`（9 项）、`tools/audio/sync-package.py --check`、`tools/rootfs/sync-package.py --check` 通过。
+- 实机验证（2027-01-01，CSOT+FPC）：
+  - 构建并安装 `linux-sm8250 7.3.8-7`（模块 `7.3.8-NekoMake-ysarch-20270101`）与 `device-sm8250-common 0.1-17`；内核包 hook 重建 initramfs 并更新 ESP `/boot/Image`、`elish-csot-fpc.dtb`、`grub.cfg`，重启后 `uname -r` 为 `7.3.8-NekoMake-ysarch-20270101`。
+  - `/sys/module/snd_soc_sm8250/parameters/left_slot`=0、`right_slot`=1；`elish-speaker` active，日志 `8/8 factory resistances adopted by DSP; playback unmuted`。
+  - regmap `0x4820` 读回：`i2c1`（`B*` 右侧）`1-0040/1-0041/1-0042/1-0043` 全为 `0x101`；`i2c3`（`T*` 左侧）`3-0040/3-0041/3-0042/3-0043` 全为 `0x100`，左右分组与 slot 映射符合预期。
+  - `pw-play --target alsa_output.platform-sound.HiFi__Speaker__sink` 播放 48 kHz 立体声 1 kHz 仅左/仅右测试音均成功。
+- 此前 2026-12-19 按 `name_prefix[1]` 分组的记录已被本段取代。
+
 ## 2026-12-19：左右声道/TDM slot 映射修复（代码已改，待上机验证）
 
 - 根因 1：旧 0001 的 `sm8250_amp_addr()` 解析 `cs35l41.1-0040` 时取 `-0040` 的后两位 `00`，全部返回 `0x00`，于是回退为按 DAI 顺序 `j < 4` 分组；这解释了 7.2.0-7 上 bus1 RX1 slot 全为 1、bus3 全为 0。
