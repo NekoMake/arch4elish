@@ -191,10 +191,11 @@ def prepare(mixer):
     RUNTIME.mkdir(mode=0o755, parents=True, exist_ok=True)
     wait_for(lambda: (check_topology() is None), "eight amplifier DT nodes")
     hashes = firmware_hashes()
-    # With 32-bit CPU slots and 16-bit ASP words, the right channel begins at
-    # selector 2. Keep the existing driver DT-prefix based position mapping.
+    # TDM slot 0 carries the left channel and slot 1 the right channel. The
+    # machine driver maps the T* amplifiers (i2c3) to the left slot and the
+    # B* amplifiers (i2c1) to the right slot.
     parameters = Path("/sys/module/snd_soc_sm8250/parameters")
-    for name, value in (("left_slot", 0), ("right_slot", 2)):
+    for name, value in (("left_slot", 0), ("right_slot", 1)):
         (parameters / name).write_text(str(value) + "\n")
     # Only read this device's factory calibration. noload prevents ext4 journal replay.
     with tempfile.TemporaryDirectory(prefix="elish-speaker-persist-") as directory:
