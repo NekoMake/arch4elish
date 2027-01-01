@@ -34,6 +34,10 @@
 - [x] **第三轮 syscall 轨迹定位到 Python 用户态内存写入区间（2027-01-01，CSOT+FPC，`linux-sm8250 7.3.8-8`）**：保留 work/sched/idle，新增 `raw_syscalls:sys_enter/sys_exit`、去掉 IRQ 事件。第一轮 60 秒完整通过（峰值 52°C），第二轮崩溃，第三轮未执行；主机 `/tmp/opencode/elish-lockup-trace-round3-live.log` 保存约 1861 万条事件。最早消失的是 CPU5（467.361262 秒），最后事件为 `denial-predict -> python3 PID 10679` 的 sched_switch，之后没有任何 sys_enter。该 Python 工作进程此前完成 `mmap(512 MiB)` 和 `madvise(..., MADV_HUGEPAGE)`，在用户态写入期间多次正常抢占/迁移；切入 CPU5 后消失。CPU4 于 476.674253 秒停在切入 `rcu_exp_gp_kthr`，其余 CPU 至 486.112 秒先后冻结，属于后续连锁，不能把最后的 `cat read()` 当作首因。本轮没有新的 netconsole watchdog 文本，首故障 CPU 依据轨迹先后判定。**下一步优先做唯一变量 THP `never` A/B，并恢复原设置回归；不要把一次通过当成修复。**
 - 设备当前临时保留 `deviceinfo_kernel_cmdline` 的 `efi=debug`（用于读 EFI map，备份 `/etc/kupfer/deviceinfo.bak`）。`elish-network 1.0-3` 已安装并启用 `elish-netconsole.service`，hardlockup/softlockup/hung-task backtrace 已由包内 sysctl 持久化；实测主机 USB MAC 重枚举会变化，后续 1.0-3 改用广播 MAC，广播传输已实机收到测试消息。安装 `linux-sm8250 7.3.8-8` 并重启后 netconsole 仍为 enabled+active，已收到新启动的内核消息，自动加载验收通过。
 
+## 2027-01-01 首启 rootfsresize 再次未扩容（待排查）
+
+- [ ] **排查首启 `rootfsresize` 为什么再次没有把 7.5 GiB 根文件系统扩到 76.3 GiB**：设备 `/dev/sda36`（`LABEL=kupfer_root`）分区 76.3 GiB，但系统启动后 `df -h /` 仍为 7.5 GiB（已用 7.0 GiB、可用 92 MiB），设备已安装 `mkinitcpio-kupfer-hooks 0.2-4` 且新 initramfs 包含 `rootfsresize` hook。本次未在非 root 日志中看到 `rootfsresize:` 记录；已由用户授权在线 `resize2fs /dev/sda36` 扩到 76 GiB（20009984 个 4K 块）应急。待查：initramfs 早期 `/dev/kmsg` 日志是否未进入 journal、`rootfsdetect` 是否设置 `root`、`e2fsck` 返回码与输出、`resize2fs -f` 是否执行/失败，以及无 RTC 时间戳检查是否仍导致跳过；查清后修正 hook 并做一次全新镜像首启验证（不要只依赖手动 resize2fs）。
+
 ## 2027-01-01 扬声器声道分组与右声道 slot 修复（实机验证：CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20270101`）
 
 - [x] **复核右声道无声与上方两个喇叭同时响的根因（设备实测，CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261231` / `linux-sm8250 7.3.8-6` / `device-sm8250-common 0.1-16`）**：用 `pw-play --target alsa_output.platform-sound.HiFi__Speaker__sink` 播放 48 kHz 立体声 1 kHz 单声道测试音并临时写 `/sys/module/snd_soc_sm8250/parameters/{left,right}_slot`（测试后恢复）：
