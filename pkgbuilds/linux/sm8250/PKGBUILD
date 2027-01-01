@@ -3,7 +3,7 @@ _kernelname=sm8250
 pkgbase="linux-$_kernelname"
 _desc="Qualcomm SM8250 kernel"
 pkgver=7.3.8
-pkgrel=6
+pkgrel=7
 # 追加到内核版本号（uname -r）的元数据前缀，格式：
 # <prefix>-<编译机短主机名>-<UTC 日期>，例如 7.3.8-NekoMake-ysarch-20261226
 _localversion_prefix="-NekoMake"

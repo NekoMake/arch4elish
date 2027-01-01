@@ -14,15 +14,15 @@
  
 +/* elish speaker TDM link tunables.
 + *
-+ * CS35L41_SP_FRAME_RX_SLOT (0x4820) selects the ASP RX channel slot the
-+ * amplifier plays, not a TDM slot index.  The machine driver never programmed
-+ * it, so every amplifier kept its power-on default (slot 0) and all eight
-+ * speakers played the left channel.
++ * CS35L41_SP_FRAME_RX_SLOT (0x4820) selects the ASP RX slot the amplifier
++ * plays.  The machine driver never programmed it, so every amplifier kept its
++ * power-on default (slot 0) and all eight speakers played the left channel.
 + *
-+ * The speaker side is taken from the device-tree sound-name-prefix
-+ * (TLH/TLL/TRH/TRL/BLH/BLL/BRH/BRL: second character L or R).  The same I2C
-+ * addresses (0x40-0x43) appear on both buses with different roles, so the I2C
-+ * address cannot identify the side and the DT ordering is not the layout.
++ * The device tree lists the four T* amplifiers (i2c3, left side of the tablet)
++ * first and the four B* amplifiers (i2c1, right side) last, so the DAI link
++ * index j < 4 is the left side and j >= 4 is the right side.  The same I2C
++ * addresses (0x40-0x43) appear on both buses, so the address cannot identify
++ * the side.
 + *
 + * TDM is 8 slots x 32 bit with rx_mask=0x03 (slots 0 and 1) and the CPU
 + * channel map starts at offsets {0,4,...}; slot 0 carries the left channel and
@@ -81,7 +81,6 @@
  			TDM_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
  
  		for_each_rtd_codec_dais(rtd, j, codec_dai) {
-+			const char *prefix = codec_dai->component->name_prefix;
 +			unsigned int rx_slot;
 +
  			ret = snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
@@ -113,14 +112,15 @@
 +				dev_err(rtd->dev, "TDM component sysclk err:%d\n", ret);
 +				return ret;
 +			}
-+			/* The second character of the device-tree prefix encodes
-+			 * the speaker side: TL/BL prefixes are left, TR/BR are
-+			 * right.  Keep one slot per amplifier available through
-+			 * amp_slot_mode for diagnostics.
++			/* The DAI link lists the four T* amplifiers (i2c3,
++			 * left side of the tablet) first and the four B*
++			 * amplifiers (i2c1, right side) last.  Keep one slot
++			 * per amplifier available through amp_slot_mode for
++			 * diagnostics.
 +			 */
 +			if (amp_slot_mode == 1)
 +				rx_slot = j;
-+			else if (prefix && prefix[0] && prefix[1] == 'L')
++			else if (j < 4)
 +				rx_slot = left_slot;
 +			else
 +				rx_slot = right_slot;
