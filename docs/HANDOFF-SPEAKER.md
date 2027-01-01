@@ -1,7 +1,7 @@
 # elish 扬声器无声排查 —— 交接文档
 
 > 写给下一个接手的 agent / 未来的自己。2026-12-12 深夜，GLM 会话产出。
-> 设备: Xiaomi Pad 5 Pro 12.4 (elish, sm8250)，Arch Linux (kupferbootstrap 构建)。
+> 设备: Xiaomi Pad 5 Pro (elish, sm8250)，Arch Linux (kupferbootstrap 构建)。
 > 设备连接: USB 网络共享 `user@172.16.42.1`，sudo 密码 `<device-sudo-password>`（fish 是默认 shell，ssh 跑命令要 `bash -s`）。
 
 

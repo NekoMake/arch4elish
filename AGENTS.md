@@ -2,7 +2,7 @@
 
 ## 1. 项目定位与架构
 
-`arch4elish` 让 **Xiaomi Pad 5 Pro 12.4（`elish`，Snapdragon 870 / SM8250）**
+`arch4elish` 让 **Xiaomi Pad 5 Pro（`elish`，Snapdragon 870 / SM8250）**
 在不动 Android 的前提下运行 **Arch Linux ARM aarch64 + Denial 桌面**。
 设备使用 **kShim + UEFI 双系统**：Android 当前活动槽 boot 由 Magisk / KernelSU 模块修补为「原厂 Android + kShim 选择器 + UEFI BootShim/FD」合体镜像；Linux 内核、DTB、GRUB 与 initramfs 放在 FAT32 `esp` 分区，根文件系统放在 `linux` 分区。不再使用旧的 B 槽 `aboot.img`/`dtbo_b` 方案。
 

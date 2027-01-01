@@ -48,7 +48,7 @@ kShimC4elish/         仓库内配套仓库（.gitignore 忽略，手动 clone�
 
 ### 0. 前置条件
 
-- 设备：Xiaomi Pad 5 Pro 12.4（`elish`，Snapdragon 870 / sm8250），已解锁 bootloader，已 root（Magisk 或 KernelSU）。首次安装需在 recovery 中缩小 `userdata` 并创建 `esp`/`linux` 分区（见[刷机 › 分区教程](#flash)）；已有 `esp`/`linux` 可直接刷入 ESP/rootfs 并安装模块。**分区操作有风险，先备份；刷 Linux 全程不要动 `userdata`、`super`、`modem`、`persist` 等 Android 分区。**
+- 设备：Xiaomi Pad 5 Pro（`elish`，Snapdragon 870 / sm8250），已解锁 bootloader，已 root（Magisk 或 KernelSU）。首次安装需在 recovery 中缩小 `userdata` 并创建 `esp`/`linux` 分区（见[刷机 › 分区教程](#flash)）；已有 `esp`/`linux` 可直接刷入 ESP/rootfs 并安装模块。**分区操作有风险，先备份；刷 Linux 全程不要动 `userdata`、`super`、`modem`、`persist` 等 Android 分区。**
 - 构建主机：Linux（推荐 Arch Linux；其他发行版需要 Docker）。至少预留 ~30 GB 磁盘（chroot、ccache、8 GB 级镜像）与足够内存。
 - 一台能通过 USB 连接设备的电脑，安装 `adb` / `fastboot`，设备已开启 USB 调试并授权本机。
 - 私有文件提取需要设备处于 Android 模式；如果当前在 Linux，先切回 Android（模块按钮 / KernelSU WebUI / Linux `elish-next-boot request android`）。
@@ -158,7 +158,7 @@ pkgs_exclude = ["elish-boot-splash"]
 - `flavour = "denial"` 使用本仓库的 `pkgbuilds/gnome_mobile/flavour-denial`（stock gnome-shell/mutter/gdm + denial + vulkan-freedreno，不含 mobile 包）。
 - `skip_create_user = true` 不在镜像里预创建普通用户；首次启动由 `denial-oobe` 引导创建账户，并设置默认 shell 与 dotfiles。`username`/`password` 此时仅作为构建配置占位，不再是默认登录凭据。
 - `elish-oobe` 元包依赖 `denial-oobe`、`denial-oobe-service`、`greetd`、`sway` 与 `elish-desktop`，只在首启 OOBE 期间使用；`denial-oobe`/`denial-oobe-service` 来自上游预编译 `[denial-apps-gpui]` 仓库（`https://github.com/minecraft1024a/denial-apps-gpui/releases/download/pacman-$arch`，`repos.yml` 标记 `remote_only: true`，不在本地编译），`rootfs/etc/pacman.conf` 同时写入该仓库供设备更新。创建首用户后 `elish-oobe-cleanup` 会卸载这组包（含 `denial-oobe-service`）并清理 greeter 配置，随后由 GDM 接管登录。OOBE 栈不放在 `flavour-denial` 依赖里，避免卸载后桌面 flavour 依赖破损。
-- `device-sm8250-xiaomi-elish-common` 依赖 `elish-meta`，由它拉入从 `rootfs/` 拆分出的组件包（`elish-base-config`、`elish-boot`、`elish-charge-control`、`elish-display-color`、`elish-sensors`、`elish-fingerprint`、`elish-network`、`elish-clock`、`elish-desktop`、`elish-update`、`elish-keyring`）以及三个音频插件包。组件包的 `files/` 构建输入由 `tools/rootfs/sync-package.py` 从 `rootfs/` 同步（未跟踪，需 rsync 到 kupfer 缓存）；私有 `rootfs/usr/share/qcom/`、字体与历史预编译二进制仍只通过 rootfs 覆盖层提供。
+- `device-sm8250-xiaomi-elish-common` 依赖 `elish-meta`，由它拉入从 `rootfs/` 拆分出的组件包（`elish-base-config`、`elish-boot`、`elish-panel-extensions`、`elish-charge-control`、`elish-display-color`、`elish-sensors`、`elish-fingerprint`、`elish-network`、`elish-clock`、`elish-desktop`、`elish-update`、`elish-keyring`）以及三个音频插件包。`elish-boot` 同时提供 `elish-boot-control` 系统 D-Bus 服务（供 Denial Panel 双系统页面调用，见 [desktop.md › Denial Panel 扩展](desktop.md#denial-panel-扩展)）。组件包的 `files/` 构建输入由 `tools/rootfs/sync-package.py` 从 `rootfs/` 同步（未跟踪，需 rsync 到 kupfer 缓存）；私有 `rootfs/usr/share/qcom/`、字体与历史预编译二进制仍只通过 rootfs 覆盖层提供。
 - `pkgs_include = ["elish-boot-splash", "elish-oobe"]` 让默认构建带 Plymouth 开机动画与首启 OOBE；`nosplash` profile 继承 default 但排除 `elish-boot-splash`。详见 [BOOT-SPLASH.md](../BOOT-SPLASH.md) 与 [desktop.md](desktop.md)。
 
 可用 `kupferbootstrap config get profiles.default.device` 之类命令确认配置已被解析。

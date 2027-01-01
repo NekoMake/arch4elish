@@ -51,6 +51,79 @@ Server = https://github.com/minecraft1024a/denial-apps-gpui/releases/download/pa
 桌面用户相关 polkit 规则（传感器、colord、指纹）已改为匹配 `wheel` 组，不再写死
 `user` 用户名。
 
+## Denial Panel 扩展
+
+（2026-12-31 主机验证；2027-01-01 实机部署与验证：CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261231`）
+
+`elish-panel-extensions`（`elish-meta` 依赖）安装四个 QuickJS 扩展：
+
+| 扩展 ID | 面板名称 | 实现 |
+| --- | --- | --- |
+| `org.elish.charge-control` | 充电控制 | 通过 `busctl --json=short` 调用现有 `org.elish.ChargeControl1` 的 `GetStatus` / `Apply(bbu)` / `ApplyTuning(a{sv})` / `ResetTuning`；启用、暂停、50/80/90% 上限，并展示有效 FCC/FV、限制来源与 JEITA 温区；充电曲线段可调 `charge_fcc`（0.3–12.4 A）、`fv_uv`/`fv_ffc_uv`（3.60–4.79 V，10 mV 步进）、`step_enable`、`thermal_auto`、`thermal_level`（0–15）、`recharge_delta`（1–100%），服务端校验范围并持久化到 `/etc/elish-charge-control.conf` 的 `tune.*` 键 |
+| `org.elish.display-color` | 屏幕色彩 | 调用 `/usr/local/bin/elish-display-color` 的 `status` / `mode` / `hdr` / `eyecare` / `cabc` / `paper` / `reset`；`reset` 为新增单进程子命令，依次恢复 original sRGB、关闭护眼/HDR，并按需关闭 CABC 与纸质模式 |
+| `org.elish.speaker-tuning` | 扬声器音质 | 10 段 `curve` 均衡（31 Hz–16 kHz，`-12..+6 dB`、`step=0.5`，按最大提升自动预衰减 `-6 dB - peak`）、内置曲线 `system`（系统默认：立即删除用户 WirePlumber 片段、重启用户 WirePlumber 并恢复平坦曲线 + `standard` 压缩器）/`flat`/`warm`/`vocal`/`bass`/`clarity`、命名保存曲线（`panel.storage.eqPresets`，按名称无限保存，同名覆盖）与压缩器预设 `standard`/`music`/`movie`/`voice`/`night`/`custom`；页面顺序为当前状态 → 预设与应用 → 均衡器 → 压缩器，扬声器检测用 `wpctl status -n` 匹配节点名；写入 `$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d/99-elish-speaker-profile.conf`（`override.node.filter-graph.rules`）并 `systemctl --user restart wireplumber`；压缩器始终保持 `Makeup=0 dB`、`Ceiling=-2 dB`，不提高 `PLAYBACK_DIGITAL_VOLUME=800`，无需 root |
+| `org.elish.next-boot` | 双系统启动 | 通过 `busctl --json=short` 调用系统服务 `org.elish.BootControl1` 的 `GetStatus` / `SetRequest(sb)`；只写 4 KiB 请求页，不切 A/B 槽、不刷分区；仅当显式打开“写入后立即重启”并执行动作时传 `--reboot` |
+
+启动控制服务：`/usr/local/bin/elish-boot-control`（Python + PyGObject）由
+`elish-boot-control.service`（`multi-user.target.wants` 已启用）在系统总线提供
+`org.elish.BootControl`；D-Bus 策略 `/etc/dbus-1/system.d/org.elish.BootControl.conf`，
+polkit 动作 `org.elish.boot-control.set-request` 由
+`/etc/polkit-1/rules.d/50-elish-boot-control.rules` 对 `wheel` 组直接放行（`GetStatus`
+只读无需鉴权，`SetRequest` 走 polkit 并调用 `elish-next-boot request ... [--reboot]`）。
+服务只封装 `elish-next-boot`，不修改分区表或活动槽。
+
+面板脚本每次请求默认 5 秒（`scripts.timeout_seconds`，见上游 `denial-panel` 配置）；
+`panel.run` 的 `timeoutMs` 会被截断到剩余脚本超时。扩展运行在 QuickJS helper 中，无
+跨调用内存；扬声器预设选择持久化在 `panel.storage`。`curve`、`text` 控件与动作返回
+`values` 后刷新只在 `denial-panel 0.1.0.r24.gb92a27d-1` 起支持（manifest 的
+`schema_version` 仍为 1）。原 GTK 应用 `elish-charge-control-app` 与
+`elish-display-color-app` 及其 desktop 文件已删除，功能统一由面板扩展提供。
+
+扬声器链路使用两个独立 LADSPA filter graph：`elish-speaker-eq`（`device-sm8250-common`
+编译安装到 `/usr/lib/ladspa/elish-speaker-eq.so`，10 段 RBJ peaking biquad、`Q=1.41`，
+端口 `g` + `b31..b16k`）和 `elish-speaker-compressor`。原因是 PipeWire 的 ALSA 插件把
+`audioconvert.filter-graph.N` 值限制在 511 字节内，合并后 EQ + 压缩器实测约 577 字节会被
+跳过；拆分后压缩器约 348 字节、EQ 约 266–277 字节。PipeWire 1.6.12 实测按索引降序处理
+filter graph（索引 1 先于索引 0），所以配置数组固定写成 `[压缩器, EQ]`，让 EQ 先处理、
+限幅器最后处理。EQ 关闭或曲线全 0 时只写压缩器 graph。
+
+主机校验：`python3 tools/rootfs/sync-package.py --check`、
+`python3 tools/rootfs/check-panel-extensions.py`（manifest、Node 语法检查与
+`tools/rootfs/test-panel-extensions.cjs` 模拟宿主测试）、`bash -n` 与 `py_compile`
+通过；`busctl --json=short` 的 `a{sv}` 形状已用本机 D-Bus 验证。
+
+实机部署与验证（2027-01-01）：设备已安装 `denial-panel 0.1.0.r25.g6295bd4-1`、
+`elish-panel-extensions 1.0-4`、`elish-boot 1.0-5`、`elish-charge-control 1.0-2`、
+`elish-display-color 1.0-3`，`elish-boot-control.service` 与
+`elish-charge-control.service` 均 active，`systemctl --failed` 为空；
+`org.elish.BootControl1.GetStatus` 返回 `RequestTarget='uefi'`，`SetRequest uefi false`
+在 polkit 鉴权后写入请求页（generation 递增）且不重启。**仍未在设备验证**：扬声器扩展
+新布局与系统预设、屏幕色彩页面首次进入视觉效果、EQ 听感、用户 WirePlumber 片段生效、
+充电曲线写入与恢复默认。
+
+### Denial compositor 本地补丁（上游 denialwm/denial#598）
+
+`denial-0.7.15-2-aarch64` 是基于上游 `0.7.15-1` 的本地重打包，仅替换
+`/usr/bin/deniald`（文件清单与 `NEEDED` 与原包一致）。修复内容：`set_mobile_presentation(false)`
+且窗口没有 `mobile_restore` 快照时，按 `window_identity` 查询已保存的桌面 placement，
+clamp 后恢复窗口几何与状态；无保存记录才回退 `initial_desktop_geometry`，避免 mobile
+呈现下映射的浮动窗口切回 desktop 后保持全屏、标题栏被推到输出范围之外。
+
+2027-01-01 实机验证（CSOT+FPC）：设备安装 `denial 0.7.15-2`（原版备份
+`~/deniald-0.7.15-1.bak`），在 mobile 呈现下从 Flutter 桌面启动
+`denial-panel`，再经 HDR/显示色彩变化触发 Flutter 重启回 desktop；`deniald` 日志
+依次出现 `changed native window presentation mobile=true`、
+`launched application ... executable="denial-panel"`、
+`changed native window presentation mobile=false`；`denialctl --json windows` 显示
+`org.denialwm.Panel` `fullscreen:false`、`focused:true`，placement 为
+`(350,180,900,648)`、`maximized:false`、`fullscreen:false`，用户目视确认恢复带标题栏
+和关闭按钮的浮动小窗口。
+
+维护约定：这是本地 distro delta。上游发新版但未合并 #598 时，需要重放 `insets.rs`
+补丁、交叉编译 aarch64 `deniald` 并基于官方新包重打包、提升 `pkgrel`，否则
+`elish-update` 会用官方新版覆盖修复；待上游合并后删除本地补丁并升级官方包。当前
+补丁与重打包脚本尚未纳入仓库构建/发布流程（见 `TODO.md`）。
+
 ## 终端栈（kitty + fish，2026-12-12 = 本机同款）
 
 - kitty 0.51.1 / fish 4.9.3（**默认 shell**，`elish-firstboot.service` 首启 usermod）/ starship / zoxide / eza / bat

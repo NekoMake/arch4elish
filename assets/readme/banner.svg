@@ -31,7 +31,7 @@
     <text x="60" y="156" font-size="78" font-weight="700" fill="#1793D1">arch</text>
     <text x="238" y="156" font-size="78" font-weight="700" fill="#F5EEF7">4elish</text>
 
-    <text x="64" y="200" font-size="23" fill="#EDE4F2">Xiaomi Pad 5 Pro 12.4（elish）双系统 Arch Linux ARM</text>
+    <text x="64" y="200" font-size="23" fill="#EDE4F2">Xiaomi Pad 5 Pro（elish）双系统 Arch Linux ARM</text>
     <text x="64" y="230" font-size="19" fill="#B9A3C9">原厂 Android + kShim 合体启动，ESP + linux 运行 Arch Linux + Denial</text>
 
     <g id="chips" font-size="16" fill="#EDE4F2">
@@ -79,7 +79,7 @@
     <rect x="908" y="48" width="228" height="264" rx="16" fill="#2F2639" stroke="#9C83AA" stroke-opacity="0.6" stroke-width="1.5"/>
 
     <text x="930" y="82" font-size="15" letter-spacing="2" fill="#B9A3C9">兼容硬件</text>
-    <text x="930" y="110" font-size="18" font-weight="700" fill="#F5EEF7">Xiaomi Pad 5 Pro 12.4</text>
+    <text x="930" y="110" font-size="18" font-weight="700" fill="#F5EEF7">Xiaomi Pad 5 Pro</text>
     <text x="930" y="130" font-size="14" fill="#8E7C9B" font-family="ui-monospace, SFMono-Regular, Menlo, 'DejaVu Sans Mono', monospace">elish · sm8250</text>
 
     <!-- screen variants -->

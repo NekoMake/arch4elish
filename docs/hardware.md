@@ -21,10 +21,15 @@
   `CONFIG_CHARGER_SC8551_CP_MANAGER=y`、`CONFIG_DUAL_FUEL_GAUGE=y`、`CONFIG_BATTERY_BQ27XXX=y`。
 - 充电控制（2026-12-20 抄参考仓库新脚本）:
   `rootfs/usr/local/bin/elish-charge-control`（后端 + 系统 D-Bus `org.elish.ChargeControl`）
-  + `elish-charge-control-app`（GTK4/libadwaita 图形界面，桌面项 `org.elish.ChargingControl.desktop`）
+  + Denial Panel 扩展 `org.elish.charge-control`（原 `elish-charge-control-app` GTK4/libadwaita
+    图形界面与 `org.elish.ChargingControl.desktop` 已删除）
   + `elish-charge-control.service`、`org.elish.ChargeControl.conf`、`/etc/elish-charge-control.conf`。
   支持启用/暂停充电、50/80/90% 上限、中英界面，并读写内核 `sc8551_cp_manager` debugfs 的
-  `charge_limit` / `charge_paused` / `charge_hold` / `charge_bypass` / `bypass_icl`。
+  `charge_limit` / `charge_paused` / `charge_hold` / `charge_bypass` / `bypass_icl`；
+  `ApplyTuning(a{sv})` / `ResetTuning` 接入 `0041`/`0043` 的常用旋钮（`charge_fcc`、
+  `fv_uv`、`fv_ffc_uv`、`step_enable`、`thermal_auto`、`thermal_level`、`recharge_delta`），
+  服务端按范围/步进校验并持久化到配置 `tune.*`，`GetStatus` 额外返回这些值、`state` 中的
+  `eff_fcc`/`eff_fv`/`fcc_source` 与 `jeita_zone`。
   旧 `elish-fastcharge` 已按参考仓库移除（禁止用户态直写寄存器）。
 - 原厂 k81 充电曲线移植（2026-12-31，`linux-sm8250 7.3.8-4` 补丁 `0039`/`0040`，
   主机编译通过；实机已验证 MiPPS 认证与高 SOC 尾段，低 SOC 67 W 待测）:
@@ -50,7 +55,7 @@
     触发 `>= FV+20 mV` 保护并交回 SMB5 做 CV/尾段，实测输入约 8.84 V/1.8 A（约 15.7 W）、
     电池约 4.429 V/2.4 A（约 10.6 W）并递减；低 SOC 的 67 W 峰值与阶梯切换尚未实测。
   - 原厂 16 档 PPS 热表与 `mi_thermald` `MONITOR-BAT` 阈值已在 7.3.8-5/7.3.8-6 移植（见下条）；Mi-PD UVDM 认证在 7.3.8 基线内核已有 `CONFIG_TYPEC_TCPM_XIAOMI_MIPPS=y` 内核态实现，2026-12-31 实机已确认原装 67 W 充电器通过；原厂 `batterysecret` 是 Android vendor 闭源用户态二进制，不在标准仓库，**默认不打包、不提交、不随镜像发布**，仅在确需其电量计 `authentic` 逻辑或内核认证回退且显式选择时才从 Android 槽临时提取。
-- 充电曲线可调扩展（2026-12-31，`linux-sm8250 7.3.8-5/7.3.8-6` 补丁 `0041`–`0043`，主机编译与实机验证通过；7.3.8-6 已按原厂 `mi_thermald` `MONITOR-BAT` 回填阈值与传感器；只提供 debugfs 原语与示例，不内置 profile 预设，不持久化，D-Bus/UI 待后续重写）:
+- 充电曲线可调扩展（2026-12-31，`linux-sm8250 7.3.8-5/7.3.8-6` 补丁 `0041`–`0043`，主机编译与实机验证通过；7.3.8-6 已按原厂 `mi_thermald` `MONITOR-BAT` 回填阈值与传感器；内核只提供 debugfs 原语与示例，不内置 profile 预设；常用旋钮已由 `elish-charge-control` 的 `ApplyTuning`/`ResetTuning` 与面板扩展接入并持久化到 `/etc/elish-charge-control.conf`，其余阶梯细节/JEITA 表/热表仍为 debugfs 手动接口）:
   - `0041-power-elish-charge-curve-knobs.patch`: 把 k81 曲线阈值变成独立可写 debugfs 项
     并保留原默认值：`charge_fcc`（别名 `target_fcc`，uA，≤`max_fcc`）、`fv_uv`/`fv_ffc_uv`
     （3.60–4.79 V，10 mV 步进）、`step_enable`、`step_v0`/`step_v1`/`step_v2`（mV，写入时
@@ -156,7 +161,10 @@
 
 ## 扬声器音量
 
-Linux 侧通过 LADSPA 压缩/限幅插件（`elish-speaker-compressor`，经 WirePlumber 只挂在真实硬件 Speaker sink 上）处理高音量响段。默认硬件数字音量由 `rootfs/usr/lib/elish-speaker` 的 `PLAYBACK_DIGITAL_VOLUME = 800` 决定（数字约 `-2.25 dB` + 模拟 `20` 的约 `+20.5 dB`；`815` 已属高风险）。
+Linux 侧通过 LADSPA 压缩/限幅插件（`elish-speaker-compressor`）和 10 段均衡插件
+`elish-speaker-eq`（均经 WirePlumber 只挂在真实硬件 Speaker sink 上，作为两个独立
+filter graph：EQ 先处理、压缩/限幅后处理）处理高音量响段与音色。均衡器范围为
+`-12..+6 dB`，扩展按最大提升自动施加 `-6 dB - peak` 预衰减，避免峰值突破限幅。默认硬件数字音量由 `rootfs/usr/lib/elish-speaker` 的 `PLAYBACK_DIGITAL_VOLUME = 800` 决定（数字约 `-2.25 dB` + 模拟 `20` 的约 `+20.5 dB`；`815` 已属高风险）。
 软件音量百分比已改为分段映射（0–25% 为 `0.5*p^1.5`、25–100% 为 `p²`：10% ≈ `-36 dB`、25% ≈ `-24 dB`、50% ≈ `-12 dB`、100% = `0 dB`），覆盖 GNOME 滑块、`wpctl`、`pactl`。
 
 详细参数、映射、插件包实现说明及风险提示：

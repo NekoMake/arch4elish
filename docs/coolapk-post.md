@@ -4,14 +4,14 @@
 
 ## 标题
 
-小米平板 5 Pro 12.4 双系统：Arch Linux ARM + Denial 桌面，硬件基本全通
+小米平板 5 Pro 双系统：Arch Linux ARM + Denial 桌面，硬件基本全通
 
 ## 正文
 
-给小米平板 5 Pro 12.4（elish）做了一个 Android + Arch Linux ARM 双系统方案：**A 槽保留原厂 Android，B 槽运行 Arch Linux ARM + Denial 桌面**，不破坏 Android 分区。项目叫 **arch4elish**，基于 kupferbootstrap 构建，已经在本机实机跑通。
+给小米平板 5 Pro（elish）做了一个 Android + Arch Linux ARM 双系统方案：**A 槽保留原厂 Android，B 槽运行 Arch Linux ARM + Denial 桌面**，不破坏 Android 分区。项目叫 **arch4elish**，基于 kupferbootstrap 构建，已经在本机实机跑通。
 
 【设备与桌面】
-- 机型：Xiaomi Pad 5 Pro 12.4（elish，骁龙 870 / sm8250）
+- 机型：Xiaomi Pad 5 Pro（elish，骁龙 870 / sm8250）
 - 屏幕：CSOT / BOE 两种面板都支持（CSOT 已实机验证）
 - 内核：postmarketOS sm8250 fork，Linux 7.2
 - 桌面：GDM 51.2 + Denial（Wayland / Flutter，Vulkan 由 freedreno 硬件渲染）

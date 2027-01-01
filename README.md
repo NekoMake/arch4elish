@@ -1,19 +1,19 @@
 <p align="center">
   <a href="https://github.com/NekoMake">
-    <img src="assets/readme/banner.svg" width="100%" alt="arch4elish：Xiaomi Pad 5 Pro 12.4（elish）双系统 Arch Linux ARM，兼容 CSOT / BOE 屏幕与 FPC / Goodix 指纹，由 NekoMake 维护">
+    <img src="assets/readme/banner.svg" width="100%" alt="arch4elish：Xiaomi Pad 5 Pro（elish）双系统 Arch Linux ARM，兼容 CSOT / BOE 屏幕与 FPC / Goodix 指纹，由 NekoMake 维护">
   </a>
 </p>
 
 # arch4elish
 
-让 **Xiaomi Pad 5 Pro 12.4（elish）** 在不改动 Android 系统的前提下跑起完整的 **Arch Linux ARM** 桌面。
+让 **Xiaomi Pad 5 Pro（elish）** 在不改动 Android 系统的前提下跑起完整的 **Arch Linux ARM** 桌面。
 基于 [kupferbootstrap](https://gitlab.com/kupfer/kupferbootstrap) 构建镜像，使用 kShim + UEFI 合体启动：Android 当前槽的 boot 分区由 Magisk / KernelSU 模块现场修补为「Android + kShim 选择器 + UEFI」，Linux 内核、DTB、GRUB 与 initramfs 放在 FAT32 `esp` 分区，根文件系统放在 `linux` 分区。开机默认进入 Android，也可在开机菜单或系统内切换进入 Arch Linux + Denial 桌面，无需每次 fastboot 刷写多个分区。
 
 ## 兼容设备
 
 | 项目 | 支持 |
 |---|---|
-| 机型 | Xiaomi Pad 5 Pro 12.4（`elish`，Snapdragon 870 / sm8250） |
+| 机型 | Xiaomi Pad 5 Pro（`elish`，Snapdragon 870 / sm8250） |
 | 屏幕 | **CSOT** 与 **BOE** 两种面板 |
 | 指纹 | **FPC**（Truly 模组，已实机验证）与 **Goodix**（同一 libfprint 构建，待对应实机验收） |
 | 内核 | postmarketOS sm8250 fork，Linux 7.3.8 |
@@ -34,7 +34,7 @@
 
 ### 准备
 
-- 一台 Xiaomi Pad 5 Pro 12.4（CSOT 或 BOE），已解锁 bootloader 并分好 `linux` / `esp` 分区；Android 侧已 root（Magisk 或 KernelSU）
+- 一台 Xiaomi Pad 5 Pro（CSOT 或 BOE），已解锁 bootloader 并分好 `linux` / `esp` 分区；Android 侧已 root（Magisk 或 KernelSU）
 - 一台 Linux 构建主机，装有 Docker、Python、adb 与 `kupferbootstrap`（本仓库 `kupferbootstrap/` 为构建所用的 fork）
 - 设备私有文件：指纹 TA 与 hexagonfs 固件用 `tools/pull-android-files.sh` 从已连接的 Android 槽拉取；字体 JetBrains Maple Mono 另行下载（这些文件**不随仓库分发**）
 - 合体启动模块源码位于本仓库内的 `kShimC4elish/`（已加入 `.gitignore`，clone 本仓库后在其中再 clone 一份 `NekoMake/kShimC4elish`，fork 自 `lgs3137/kShimC4elish`），也兼容相邻 `../kShimC4elish`，或用 `ELISH_MODULE_DIR` / `--module-dir` 指定已构建的模块 zip
@@ -74,6 +74,24 @@ sudo elish-next-boot request uefi --reboot   # 写入后重启
 ```
 
 请求页写在合体 boot 的 kShim manifest 内（2 × 4 KiB，带 generation 与 CRC32），只写 4 KiB，不重写整个 boot 分区。优先级为：有效请求页 > 开机菜单触摸/音量键临时选择 > SDAM 上次选择 > manifest 默认项（首次安装默认 Android）。有效请求页（`android` 或 `uefi`）会直接跳过菜单启动对应目标；`auto` 或无效请求页才显示菜单。充电启动（`androidboot.mode=charger` 或 PMIC 充电启动原因）优先于请求页：跳过菜单直接启动 Android 基镜像，以使用 Android 自带充电页面。检测到 recovery 启动时，Recovery 优先于请求页、SDAM 保存路线和菜单：kShim 直接交还原厂内核入口，由 boot ramdisk 依 misc BCB 进入 recovery（本机为 TWRP）。elish 的 ABL 不提供 recovery bootmode 标记，判据是存在 `androidboot.slot_suffix=` 但没有 `androidboot.force_normal_boot=1`（ABL 只在正常启动时置 1），另兼容 `bootmonitor.bootmode=recovery`、`androidboot.mode=recovery`、`androidboot.force_normal_boot=0`。
+
+### Denial Panel 扩展
+
+`elish-panel-extensions` 为 `denial-panel` 提供四个 QuickJS 扩展，入口在
+`/usr/share/denial-panel/extensions/`：充电控制（`org.elish.charge-control`）、屏幕色彩
+（`org.elish.display-color`）、扬声器音质（`org.elish.speaker-tuning`）和双系统启动
+（`org.elish.next-boot`）。扩展以当前用户权限运行；写启动请求页通过新增的系统 D-Bus
+服务 `org.elish.BootControl1`（polkit 动作 `org.elish.boot-control.set-request`）完成，
+只写 4 KiB 请求页，不切换 A/B 槽、不刷写分区。扬声器扩展提供 10 段均衡曲线
+（`-12..+6 dB`，随最大提升自动预衰减）与压缩器预设，写入用户级
+`$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d/99-elish-speaker-profile.conf` 并重启用户
+`wireplumber`；压缩器始终保持 `Makeup=0 dB`、`Ceiling=-2 dB`，不提高
+`PLAYBACK_DIGITAL_VOLUME=800`。均衡器使用 `device-sm8250-common` 新增的 LADSPA 插件
+`elish-speaker-eq`，与压缩器拆成两个 filter graph（PipeWire 按索引降序处理，数组写成
+`[压缩器, EQ]`，保证限幅器在均衡之后）。`curve`、`text` 与动作后刷新需要
+`denial-panel >= 0.1.0.r24.gb92a27d`。原 GTK 充电/显示色彩应用及桌面入口已删除，统一由
+面板扩展提供。详见
+[docs/desktop.md › Denial Panel 扩展](docs/desktop.md#denial-panel-扩展)。
 
 ### 音量
 
