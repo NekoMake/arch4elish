@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+
+config=${ELISH_NETCONSOLE_CONFIG:-/etc/elish-netconsole.conf}
+# shellcheck source=/etc/elish-netconsole.conf
+source "$config"
+
+if [[ ${ENABLED:-false} != true ]]; then
+    exit 0
+fi
+
+: "${INTERFACE:?INTERFACE is required}"
+: "${LOCAL_IP:?LOCAL_IP is required}"
+: "${LOCAL_PORT:?LOCAL_PORT is required}"
+: "${REMOTE_IP:?REMOTE_IP is required}"
+: "${REMOTE_PORT:?REMOTE_PORT is required}"
+: "${REMOTE_MAC:?REMOTE_MAC is required}"
+
+if [[ ${ELISH_NETCONSOLE_DRY_RUN:-0} == 1 ]]; then
+    printf 'modprobe netconsole netconsole=%s@%s/%s,%s@%s/%s\n' \
+        "$LOCAL_PORT" "$LOCAL_IP" "$INTERFACE" \
+        "$REMOTE_PORT" "$REMOTE_IP" "$REMOTE_MAC"
+    exit 0
+fi
+
+# USB gadget networking may appear after NetworkManager has started.
+for ((attempt = 0; attempt < 60; attempt++)); do
+    if ip -4 address show dev "$INTERFACE" 2>/dev/null | grep -q 'inet '; then
+        break
+    fi
+    sleep 1
+done
+
+if ! ip -4 address show dev "$INTERFACE" 2>/dev/null | grep -q 'inet '; then
+    echo "netconsole: $INTERFACE has no IPv4 address" >&2
+    exit 1
+fi
+
+modprobe netconsole \
+    "netconsole=${LOCAL_PORT}@${LOCAL_IP}/${INTERFACE},${REMOTE_PORT}@${REMOTE_IP}/${REMOTE_MAC}"

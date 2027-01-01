@@ -4,12 +4,13 @@
 _mode=cross
 _nodeps=true
 pkgname=elish-network
-pkgdesc="Stable Wi-Fi and Bluetooth MAC address services for elish"
+pkgdesc="Stable MAC address and netconsole crash logging services for elish"
 pkgver=1.0
-pkgrel=1
+pkgrel=3
 _arches=specific
 arch=(aarch64)
 license=(GPL-3.0-or-later)
+backup=(etc/elish-netconsole.conf)
 depends=(
     networkmanager
     bluez

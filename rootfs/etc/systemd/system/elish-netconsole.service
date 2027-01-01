@@ -1,0 +1,13 @@
+[Unit]
+Description=Stream kernel crash logs to a network console receiver
+After=network.target
+ConditionPathExists=/etc/elish-netconsole.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/elish-netconsole
+ExecStop=/usr/sbin/modprobe -r netconsole
+
+[Install]
+WantedBy=multi-user.target

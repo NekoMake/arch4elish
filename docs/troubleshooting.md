@@ -88,12 +88,13 @@
   OTA 覆盖则跳过，避免把旧镜像写回新系统。
 - **ESP 容量与扇区**：`esp.img` 使用 FAT32 + 4096 B 逻辑扇区，默认 320 MiB，下限
   260 MiB、上限 476 MiB；小于 260 MiB 会 `mkfs.vfat` 失败或无法刷入。
-- **netconsole 调试启动/重启问题（2026-12-26）**：设备每次启动后需重新配置（非持久）：
-  `modprobe netconsole`，在 `/sys/kernel/config/netconsole/target1` 写
-  `dev_name=usb0`、`local_ip=172.16.42.1`、`remote_ip=172.16.42.2`、
-  `local_port=6665`、`remote_port=6666`、`remote_mac=<主机 USB 网卡 MAC>`、`enabled=1`，
-  并 `echo 8 > /proc/sys/kernel/printk` 让 printk 全部输出。主机 USB 网卡 MAC 每次
-  重新枚举会变，需从 `/sys/class/net/<usb-iface>/address` 读取；主机监听 UDP 6666。
+- **netconsole 持久化（2027-01-01）**：`elish-network` 提供默认关闭的
+  `elish-netconsole.service`。在设备 `/etc/elish-netconsole.conf` 设置 `ENABLED=true`、
+  `REMOTE_IP=<receiver-ip>`；USB gadget 点到点链路使用 `REMOTE_MAC=ff:ff:ff:ff:ff:ff`，
+  避免主机 USB 网卡重新枚举后静态 MAC 失效。服务等待 `usb0` 获得 IPv4 地址后加载模块，
+  同时启用 hardlockup/softlockup/hung-task backtrace；接收端监听 UDP 6666 并落盘。
+  2027-01-01 实机验证服务自启动及广播传输；一次 60 秒组合压测捕获到 CPU4 hard lockup，
+  多核锁死后 USB 网络仍会中断，因此只能保证发送锁死前能够发出的日志，不能替代串口。
 - **刚启动就重启延迟 / 偶发卡死（2026-12-26 修复）**：`iio-sensor-proxy` 开机后约
   33 秒阻塞在同步传感器初始化（SDSP registry 未就绪，期间不处理 SIGTERM），而 unit
   默认 `TimeoutStopSec=90s`，导致重启等待 28–30 秒甚至更久。drop-in
