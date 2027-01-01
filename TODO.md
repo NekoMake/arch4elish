@@ -20,7 +20,7 @@
   - 结论：本机当前 TDM 配置下 slot 0=左、slot 1=右（参考仓库的 `0x02=右` 不适用）；物理分组应为 `i2c3` 的 `T*` 左、`i2c1` 的 `B*` 右；旧补丁按 `name_prefix[1]` 把每排拆成左右各半，且 `elish-speaker` 写 `right_slot=2` 导致默认右声道无声。
 - [x] **修复代码**：`0001-sm8250-per-codec-tdm-slots.patch` 改为 `j < 4 ? left_slot : right_slot`（DT `sound-dai` 顺序前 4 个 `T*`、后 4 个 `B*`），默认 `right_slot=1`，`linux-sm8250` bump `pkgrel=7`；`rootfs/usr/lib/elish-speaker` 启动写 `left_slot=0, right_slot=1`，`rootfs/etc/modprobe.d/50-snd-soc-sm8250.conf` 注释同步，`tools/audio/sync-package.py` 同步到 `device-sm8250-common` 并 bump `pkgrel=17`。
 - [x] **主机验证**：`patch -Np1 --fuzz=0` 应用通过；交叉编译 `sound/soc/qcom/sm8250.o` 通过；`python3 -m py_compile rootfs/usr/lib/elish-speaker`、`python3 tools/audio/test-speaker.py`（9 项）、`tools/audio/sync-package.py --check`、`tools/rootfs/sync-package.py --check` 通过。
-- [x] **实机验证（2027-01-01，CSOT+FPC）**：构建并安装 `linux-sm8250 7.3.8-7`（`7.3.8-NekoMake-ysarch-20270101`）与 `device-sm8250-common 0.1-17`，内核 hook 重建 initramfs 并更新 ESP，重启进入新内核。`left_slot=0`/`right_slot=1`，`elish-speaker` active 且日志 `8/8 factory resistances adopted by DSP; playback unmuted`。regmap `0x4820`：`i2c1` 的 `B*`（`1-0040..43`）全为 `0x101`，`i2c3` 的 `T*`（`3-0040..43`）全为 `0x100`。`pw-play` 播放仅左/仅右 1 kHz 测试音均成功；另以 150 Hz 低频脉冲仅播左/仅播右并触摸确认左侧/右侧扬声器对应正确，用户确认正常，整首立体声歌曲播放正常。
+- [x] **实机验证（2027-01-01，CSOT+FPC）**：构建并安装 `linux-sm8250 7.3.8-7`（`7.3.8-NekoMake-ysarch-20270101`）与 `device-sm8250-common 0.1-17`，内核 hook 重建 initramfs 并更新 ESP，重启进入新内核。`left_slot=0`/`right_slot=1`，`elish-speaker` active 且日志 `8/8 factory resistances adopted by DSP; playback unmuted`。regmap `0x4820`：`i2c1` 的 `B*`（`1-0040..43`）全为 `0x101`，`i2c3` 的 `T*`（`3-0040..43`）全为 `0x100`。`pw-play` 播放仅左/仅右 1 kHz 测试音均成功；另以 150 Hz 低频脉冲仅播左/仅播右并触摸确认左侧/右侧扬声器对应正确，用户确认正常，整首立体声歌曲播放正常。Speaker sink 确认为 `s32le 2ch 48000Hz` / `front-left,front-right`；将《My Blue Sky Home》左右声道互换后播放，用户确认左右声像对调正常（`work!`），立体声分离与映射验证完成。
 
 ## 2027-01-01 Denial Panel 布局与启动切换修复（实机验证：CSOT+FPC，内核 `7.3.8-NekoMake-ysarch-20261231`）
 
@@ -345,7 +345,7 @@
 - [x] PKGBUILD 接入 0010、pkgrel=3；详情及证据见 docs/HANDOFF-SPEAKER.md 和 diagnostics/speaker/。
 - [x] 持久安装修复：正式 linux-sm8250 7.2.0-3 已构建、安装、更新 boot_b 并重启验证；8 颗 PLL=0x670、GLOBAL_EN=1，PUP/Wake 错误均为 0。
 - [x] 2026-12-19 修复 0001/0010 声道映射（代码）：按 `name_prefix[1]` 区分左右（`L`→slot0，`R`→slot1），删除错误的 I2C 地址解析；CPU `tdm_slot_offset` 改为 `{0..7}` 与 `rx_mask=0x03` 对齐；aarch64 编译 `sm8250.o` 通过，PKGBUILD pkgrel=9；已构建 `linux-sm8250 7.2.0-9` 并同步 `artifacts/`。（历史；2027-01-01 已由顶部修复取代：改为按 DAI 顺序 `j<4` 分组，`right_slot=1`。）
-- [x] 验证并修正左右声道/各功放 slot 映射（2027-01-01 实机验证：内核 `7.3.8-NekoMake-ysarch-20270101` / `linux-sm8250 7.3.8-7`，`device-sm8250-common 0.1-17`；`j<4` 分组 + `right_slot=1`，`0x4820` 左侧 `0x100`、右侧 `0x101`，左右测试音播放成功）。
+- [x] 验证并修正左右声道/各功放 slot 映射（2027-01-01 实机验证：内核 `7.3.8-NekoMake-ysarch-20270101` / `linux-sm8250 7.3.8-7`，`device-sm8250-common 0.1-17`；`j<4` 分组 + `right_slot=1`，`0x4820` 左侧 `0x100`、右侧 `0x101`，左右测试音、150 Hz 触摸定位、整首立体声与左右声道互换播放均正常）。
 - [ ] **设备内置麦克风采集异常 / 声学测量**：主线 WCD938x 采集源（`alsa_input.platform-sound.HiFi__Mic__source`）空闲时输出满幅宽带噪声（归一化 RMS≈0.40、峰值±1.0），无法用于扬声器响度 A/B；需排查 UCM capture 路由、ADC 上电/增益、SWR 配置。临时方案：用主机麦克风（USB2.0 Device Mono / Built-in Audio Analog Stereo）在播放测试音时做声学测量。
 
 - [x] 扬声器停止播放阶段 POST_PMD Main AMP event failed=-110（0016 已处理，7.2.0-7 实测无错误；启动 PUP 问题更早已解决）。
