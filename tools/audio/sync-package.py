@@ -41,6 +41,7 @@ if __name__ == "__main__":
         "elish-speaker",
         "elish-speaker.service",
         "elish-speaker-compressor.c",
+        "elish-speaker-eq.c",
         "61-elish-mic-format.conf",
         "99-elish-speaker-compressor.conf",
         "50-snd-soc-sm8250.conf",

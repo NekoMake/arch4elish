@@ -3,7 +3,7 @@ _nodeps=true
 pkgname=device-sm8250-common
 pkgdesc="Common package for Qualcomm SM8250 devices"
 pkgver=0.1
-pkgrel=15
+pkgrel=16
 _arches=specific
 arch=(aarch64)
 license=(MIT)
@@ -31,6 +31,7 @@ source=(
     elish-speaker
     elish-speaker.service
     elish-speaker-compressor.c
+    elish-speaker-eq.c
     61-elish-mic-format.conf
     99-elish-speaker-compressor.conf
     50-snd-soc-sm8250.conf
@@ -43,6 +44,7 @@ sha256sums=('6d41ad55cbd0cc27ba7933ed8b7caf192007f0c58cd61b6327da436826e72735'
             '4f8167a527ec3aab607951a0667666c2cf182f28b6d810735a19bf8c2d41bdeb'
             '95b555cb344038b37b07f45ff1dbaf9f6d8a412ba329cf06a5c089e94ae62582'
             '744e404276dc95099b16ff79672c409486b1bc4dc3d8addbcd8b1b1dfe7723b4'
+            'dc75742bf8fa42e01567ba445dfde6b00de70268956e65c0e45316b27a0e2b1b'
             '99a52896bc33c6a4e00f975856a7a7c2f1afb2416722ba98090e48952fd2b129'
             'eb2751a92758488ee7c3c0fe0613957b04d62e81fb8575bcae67fd7c7814a6aa'
             '4629c09964d6858fddcfc66f46e1e2b7d8f8867e11308b9f490462ecc0421639')
@@ -59,6 +61,18 @@ build() {
         ${CC:-gcc} -O2 -fPIC -shared \
             -o "$srcdir/elish-speaker-compressor.so" \
             "$srcdir/elish-speaker-compressor.c" -lm
+    fi
+    if command -v aarch64-unknown-linux-gnu-gcc >/dev/null &&
+       [ -d /usr/aarch64-unknown-linux-gnu/sysroot ]; then
+        aarch64-unknown-linux-gnu-gcc \
+            --sysroot=/usr/aarch64-unknown-linux-gnu/sysroot \
+            -O2 -fPIC -shared \
+            -o "$srcdir/elish-speaker-eq.so" \
+            "$srcdir/elish-speaker-eq.c" -lm
+    else
+        ${CC:-gcc} -O2 -fPIC -shared \
+            -o "$srcdir/elish-speaker-eq.so" \
+            "$srcdir/elish-speaker-eq.c" -lm
     fi
 }
 
@@ -84,6 +98,8 @@ package() {
         "$pkgdir/usr/lib/systemd/system/elish-speaker.service"
     install -Dm755 "$srcdir/elish-speaker-compressor.so" \
         "$pkgdir/usr/lib/ladspa/elish-speaker-compressor.so"
+    install -Dm755 "$srcdir/elish-speaker-eq.so" \
+        "$pkgdir/usr/lib/ladspa/elish-speaker-eq.so"
     install -Dm644 "$srcdir/61-elish-mic-format.conf" \
         "$pkgdir/etc/wireplumber/wireplumber.conf.d/61-elish-mic-format.conf"
     install -Dm644 "$srcdir/99-elish-speaker-compressor.conf" \
