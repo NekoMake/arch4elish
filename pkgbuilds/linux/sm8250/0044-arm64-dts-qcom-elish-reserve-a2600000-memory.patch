@@ -1,0 +1,37 @@
+From: arch4elish <arch4elish@localhost>
+Subject: [PATCH] arm64: dts: qcom: elish: reserve 2 MiB at 0xa2600000 for EDK2 boot
+
+Project Silicium EDK2 leaves the physical page at 0xa2600000 in a state
+where the first write after anonymous allocation hard-locks the SoC.  A
+pagemap scan confirmed 0xa0000000-0xa25fffff (38 MiB) is usable, while
+requesting PFN 0xa2600 triggers a CPU hard lockup and RCU stall.  The
+same payload on the U-Boot chain does not lock up, and no reported EFI
+memory map or memattr entry covers this range.
+
+Reserve 2 MiB starting at 0xa2600000 with no-map so the page is never
+exposed to the buddy allocator, regardless of boot chain.  This is a
+workaround for the observed firmware state, not a root-cause fix.
+
+Signed-off-by: arch4elish <arch4elish@localhost>
+---
+--- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
+@@ -256,6 +256,18 @@
+ 			/* qcom,vmid omitted: sm8250 TZ rejects MP_ASSIGN for MSS_MSA (-EINVAL) */
+ 		};
+ 
++		/*
++		 * EDK2 (Project Silicium) leaves this 2 MiB window inaccessible:
++		 * touching 0xa2600000 hard-locks the SoC, while 0xa0000000-0xa25fffff
++		 * is usable. Reserve it with no-map so the page is never handed to
++		 * the buddy allocator. The exact firmware state behind this is not
++		 * yet identified.
++		 */
++		edk2_reserved_mem: reserved@a2600000 {
++			reg = <0x0 0xa2600000 0x0 0x200000>;
++			no-map;
++		};
++
+ 		ramoops@b0000000 {
+ 			compatible = "ramoops";
+ 			reg = <0x0 0xb0000000 0x0 0x400000>;

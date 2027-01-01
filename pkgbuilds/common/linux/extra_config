@@ -13,3 +13,7 @@ CONFIG_BLK_DEV_DM=y
 # charging: in fork config already (SMB5=y BQ25970=m); ensure pump + gauges
 CONFIG_BATTERY_BQ27XXX=y
 CONFIG_BATTERY_BQ27XXX_I2C=y
+
+# Compiler A/B experiment: match the reference 7.3.8-30 Clang ThinLTO build.
+CONFIG_LTO_CLANG_THIN=y
+# CONFIG_LTO_NONE is not set

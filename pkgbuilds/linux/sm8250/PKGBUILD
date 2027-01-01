@@ -3,7 +3,7 @@ _kernelname=sm8250
 pkgbase="linux-$_kernelname"
 _desc="Qualcomm SM8250 kernel"
 pkgver=7.3.8
-pkgrel=7
+pkgrel=8
 # 追加到内核版本号（uname -r）的元数据前缀，格式：
 # <prefix>-<编译机短主机名>-<UTC 日期>，例如 7.3.8-NekoMake-ysarch-20261226
 _localversion_prefix="-NekoMake"
@@ -20,6 +20,9 @@ makedepends=(
     dtc
     cpio
     openssl
+    clang
+    lld
+    llvm
 )
 options=(!strip)
 _srcname="linux-elish-${pkgver}"
@@ -75,14 +78,16 @@ source=(
     0041-power-elish-charge-curve-knobs.patch
     0042-arm64-dts-qcom-elish-board-thermistors.patch
     0043-power-elish-jeita-thermal-table.patch
+    0044-arm64-dts-qcom-elish-reserve-a2600000-memory.patch
 )
 sha256sums=(
             '9261eb89f9ea9e554eeb1c390929109f4304ee7ebd1a4b10a2317bf9123eeaa8'
             '643bcccc342627ffd47dcc91fd3cb0810da8fd87932d91d2cd4a3eb463007e6e'
-            '8f0d3bcea722896298c1745f1ba15570712a2e8d9c5d933edc80484e4d3b9362'
+            '8312d0e6a2770b7a273affa69486e6ae461378416d69c03bca0300c63ffb7f2c'
             '66644820faa950a5fc59181f5aefcbed6d7ed652b29aee69979a2be2a032025d'
             'ae2e95db94ef7176207c690224169594d49445e04249d2499e9d2fbc117a0b21'
             'c20dce380025de175fe9a551b247b3fb05ecf068eef63e773f82b36be9568270'
+            'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
@@ -145,7 +150,18 @@ prepare() {
     # reserved-memory node, disabled AW8697 haptics node, and CS35L41 PUP
     # retry workaround.
     for p in "$srcdir"/00[0-9][0-9]-*.patch; do
-        patch -Np1 --forward --batch --fuzz=0 -i "$p"
+        # The release tarball already contains parts of some backports. GNU
+        # patch returns 1 when --forward skips those hunks; reject real errors
+        # and any rejected hunk instead of disabling patch failure checks.
+        local _patch_rc=0
+        patch -Np1 --forward --batch --fuzz=0 -i "$p" || _patch_rc=$?
+        if [ "${_patch_rc}" -gt 1 ]; then
+            return "${_patch_rc}"
+        fi
+        if find . -name '*.rej' -print -quit | grep -q .; then
+            echo "Rejected hunk while applying $p" >&2
+            return 1
+        fi
     done
 
     cp "$srcdir"/pmos-sm8250-fork.config .config
@@ -160,7 +176,11 @@ prepare() {
     local _localversion="${_localversion_prefix}-${_build_host}-$(date -u +%Y%m%d)"
     scripts/config --set-str LOCALVERSION "${_localversion}"
     scripts/config --disable LOCALVERSION_AUTO
-    make olddefconfig
+    make LLVM=1 HOSTCC="gcc -fuse-ld=bfd" HOSTLD=ld.bfd HOSTLDFLAGS="-fuse-ld=bfd" KCFLAGS="-mtune=cortex-a77" olddefconfig
+    grep -qx 'CONFIG_LTO_CLANG_THIN=y' .config || {
+        echo "CONFIG_LTO_CLANG_THIN=y missing after olddefconfig" >&2
+        return 1
+    }
 
     # don't run depmod on "make install". We'll do this ourselves in packaging
     sed -i "2iexit 0" scripts/depmod.sh
@@ -177,9 +197,9 @@ build() {
     cd ${_srcname}
     unset LDFLAGS
     # shellcheck disable=SC2086
-    make ${MAKEFLAGS} Image.gz modules
+    make ${MAKEFLAGS} LLVM=1 HOSTCC="gcc -fuse-ld=bfd" HOSTLD=ld.bfd HOSTLDFLAGS="-fuse-ld=bfd" KCFLAGS="-mtune=cortex-a77" Image.gz modules
     # shellcheck disable=SC2086
-    make ${MAKEFLAGS} DTC_FLAGS="-@" dtbs
+    make ${MAKEFLAGS} LLVM=1 HOSTCC="gcc -fuse-ld=bfd" HOSTLD=ld.bfd HOSTLDFLAGS="-fuse-ld=bfd" KCFLAGS="-mtune=cortex-a77" DTC_FLAGS="-@" dtbs
 }
 
 _package() {
