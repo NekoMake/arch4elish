@@ -1,0 +1,13 @@
+[Unit]
+Description=Elish next-boot request D-Bus service
+After=dbus.service local-fs.target
+
+[Service]
+Type=dbus
+BusName=org.elish.BootControl
+ExecStart=/usr/local/bin/elish-boot-control
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

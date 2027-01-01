@@ -1,0 +1,31 @@
+# Generated/maintained component package for the arch4elish rootfs split.
+# Files under files/ are synced from the repository rootfs/ truth source by
+# tools/rootfs/sync-package.py (untracked build input, rsynced to the cache).
+_mode=cross
+_nodeps=true
+pkgname=elish-panel-extensions
+pkgdesc="Denial Panel extensions for charging, display color, speaker sound and next boot"
+pkgver=1.0
+pkgrel=4
+_arches=specific
+arch=(aarch64)
+license=(GPL-3.0-or-later)
+depends=(
+    denial-panel
+    elish-boot
+    elish-charge-control
+    elish-display-color
+    device-sm8250-common
+    systemd
+    wireplumber
+)
+source=()
+sha256sums=()
+
+package() {
+    [ -d "$startdir/files" ] || {
+        echo "missing $startdir/files; run tools/rootfs/sync-package.py" >&2
+        return 1
+    }
+    cp -a --no-preserve=ownership "$startdir/files/." "$pkgdir/"
+}

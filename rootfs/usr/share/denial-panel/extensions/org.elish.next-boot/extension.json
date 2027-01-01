@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "org.elish.next-boot",
+  "name": {
+    "en": "Next Boot",
+    "zh-Hans": "双系统启动"
+  },
+  "description": {
+    "en": "Inspect and set the next boot target for the elish kShim/UEFI dual-boot selector.",
+    "zh-Hans": "查看并设置 elish kShim/UEFI 双系统启动选择器的下次启动目标。"
+  },
+  "version": "1.0.0",
+  "icon": "power",
+  "script": {
+    "engine": "quickjs",
+    "entry": "main.js"
+  }
+}

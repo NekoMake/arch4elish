@@ -4,17 +4,15 @@
 _mode=cross
 _nodeps=true
 pkgname=elish-charge-control
-pkgdesc="Battery charge control service and GTK app for elish"
+pkgdesc="Battery charge control D-Bus service for elish"
 pkgver=1.0
-pkgrel=1
+pkgrel=2
 _arches=specific
 arch=(aarch64)
 license=(GPL-3.0-or-later)
 depends=(
     python
     python-gobject
-    gtk4
-    libadwaita
     polkit
     systemd
 )

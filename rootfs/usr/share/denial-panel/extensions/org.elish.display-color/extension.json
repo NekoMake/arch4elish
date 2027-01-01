@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "org.elish.display-color",
+  "name": {
+    "en": "Display Color",
+    "zh-Hans": "屏幕色彩"
+  },
+  "description": {
+    "en": "Stock display color calibration, HDR, Eye Care, panel CABC and Paper Mode through elish-display-color.",
+    "zh-Hans": "通过 elish-display-color 控制原厂屏幕校色、HDR、护眼模式、面板 CABC 与纸质模式。"
+  },
+  "version": "1.0.0",
+  "icon": "display",
+  "script": {
+    "engine": "quickjs",
+    "entry": "main.js"
+  }
+}

@@ -6,12 +6,16 @@ _nodeps=true
 pkgname=elish-boot
 pkgdesc="Next-boot request page helper for arch4elish"
 pkgver=1.0
-pkgrel=1
+pkgrel=5
 _arches=specific
 arch=(aarch64)
 license=(GPL-3.0-or-later)
 depends=(
     python
+    python-gobject
+    polkit
+    dbus
+    systemd
     sudo
 )
 source=()

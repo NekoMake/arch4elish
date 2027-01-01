@@ -26,6 +26,7 @@ usage: ${0##*/} <command> [args]
   hdr <on [WHITE]|on-pq [WHITE]|off|status>
                                       switch SDR/HDR (GNOME bt2100 or Denial srgb/bt2020)
   apply [--if-unset] [--wait SECONDS] apply saved mode (default: original)
+  reset                               restore original sRGB; disable HDR, Eye Care, CABC and paper mode
 EOF
     exit 2
 }
@@ -281,8 +282,8 @@ cmd_mode() {
             echo "error: unknown mode '$req' (expected original|vivid|p3|warm|cold|off)" >&2
             return 2
         }
-        panel=$(detect_panel)
-        icc_path=$(ensure_icc_file "$panel" "$stem")
+        panel=$(detect_panel) || return 1
+        icc_path=$(ensure_icc_file "$panel" "$stem") || return 1
         denialctl color icc "$CONNECTOR" load "$icc_path"
         save_mode "$req"
         printf 'mode: %s (backend=denial panel=%s output=%s file=%s)\n' \
@@ -400,7 +401,7 @@ cmd_eyecare() {
                 ;;
         esac
         local lut_path
-        lut_path=$(ensure_lut_file "$lut_name")
+        lut_path=$(ensure_lut_file "$lut_name") || return 1
         denialctl color lut load "$lut_path"
         printf 'eyecare: %s (backend=denial lut=%s)\n' "$level" "$lut_path"
         return 0
@@ -429,7 +430,7 @@ cmd_paper() {
             ;;
         color|bw)
             local lut_path
-            lut_path=$(ensure_lut_file "elish-paper-${mode}.cube")
+            lut_path=$(ensure_lut_file "elish-paper-${mode}.cube") || return 1
             denialctl color lut load "$lut_path"
             printf 'paper: %s (backend=denial lut=%s)\n' "$mode" "$lut_path"
             ;;
@@ -571,6 +572,21 @@ cmd_apply() {
     cmd_mode "$target"
 }
 
+cmd_reset() {
+    local backend node
+    backend=$(detect_backend)
+    cmd_mode original
+    cmd_eyecare off
+    cmd_hdr off
+    if node=$(find_cabc_node 2>/dev/null) && [ -w "$node" ]; then
+        cmd_cabc off
+    fi
+    if [ "$backend" = "denial" ]; then
+        cmd_paper off
+    fi
+    printf 'reset: original sRGB, HDR/Eye Care/CABC/Paper off\n'
+}
+
 cmd_status() {
     local panel="unknown" backend="unknown"
     panel=$(detect_panel 2>/dev/null || printf 'unknown')
@@ -637,6 +653,7 @@ case "${1:-status}" in
     cabc)     shift; cmd_cabc "$@" ;;
     hdr)      shift || true; cmd_hdr "$@" ;;
     apply)    shift; cmd_apply "$@" ;;
+    reset)    shift || true; cmd_reset "$@" ;;
     -h|--help) usage ;;
     *)        usage ;;
 esac

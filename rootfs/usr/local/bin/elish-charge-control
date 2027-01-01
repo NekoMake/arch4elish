@@ -14,7 +14,7 @@ import os
 import signal
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_CONFIG_PATH = Path(os.environ.get(
@@ -37,6 +37,16 @@ HOLD_TEXT = {
     3: "suspended",
 }
 
+TUNING_SPECS = {
+    "charge_fcc": {"min": 300000, "max": 12400000, "step": 10000, "default": 12400000},
+    "fv_uv": {"min": 3600000, "max": 4790000, "step": 10000, "default": 4450000},
+    "fv_ffc_uv": {"min": 3600000, "max": 4790000, "step": 10000, "default": 4480000},
+    "step_enable": {"min": 0, "max": 1, "step": 1, "default": 1},
+    "thermal_auto": {"min": 0, "max": 1, "step": 1, "default": 0},
+    "thermal_level": {"min": 0, "max": 15, "step": 1, "default": 0},
+    "recharge_delta": {"min": 1, "max": 100, "step": 1, "default": 5},
+}
+
 INTROSPECTION_XML = """<node>
   <interface name="org.elish.ChargeControl1">
     <method name="GetStatus">
@@ -47,6 +57,10 @@ INTROSPECTION_XML = """<node>
       <arg name="paused" type="b" direction="in"/>
       <arg name="limit" type="u" direction="in"/>
     </method>
+    <method name="ApplyTuning">
+      <arg name="tuning" type="a{sv}" direction="in"/>
+    </method>
+    <method name="ResetTuning"/>
     <method name="Reload"/>
   </interface>
 </node>"""
@@ -64,11 +78,37 @@ def log(message: str) -> None:
     print(f"elish-charge-control: {message}", file=sys.stderr, flush=True)
 
 
+def validate_tuning(tuning: dict) -> dict[str, int]:
+    if not isinstance(tuning, dict):
+        raise ConfigError("tuning must be a mapping")
+    clean: dict[str, int] = {}
+    for key, raw in tuning.items():
+        name = str(key)
+        spec = TUNING_SPECS.get(name)
+        if spec is None:
+            raise ConfigError(f"unknown tuning knob {name!r}")
+        if isinstance(raw, bool):
+            value = int(raw)
+        elif isinstance(raw, int):
+            value = raw
+        else:
+            raise ConfigError(f"tuning {name} must be an integer")
+        if value < spec["min"] or value > spec["max"]:
+            raise ConfigError(
+                f"tuning {name} must be in {spec['min']}..{spec['max']}")
+        if (value - spec["min"]) % spec["step"]:
+            raise ConfigError(
+                f"tuning {name} must be a multiple of {spec['step']} above {spec['min']}")
+        clean[name] = int(value)
+    return clean
+
+
 @dataclass
 class ChargeConfig:
     enabled: bool = False
     paused: bool = False
     limit: int = DEFAULT_LIMIT
+    tuning: dict[str, int] = field(default_factory=dict)
 
     def validated(self) -> "ChargeConfig":
         if not isinstance(self.enabled, bool):
@@ -78,7 +118,8 @@ class ChargeConfig:
         if isinstance(self.limit, bool) or self.limit not in ALLOWED_LIMITS:
             raise ConfigError(
                 f"limit must be one of {', '.join(str(v) for v in ALLOWED_LIMITS)}")
-        return ChargeConfig(self.enabled, self.paused, int(self.limit))
+        return ChargeConfig(self.enabled, self.paused, int(self.limit),
+                            validate_tuning(self.tuning))
 
 
 def parse_bool(raw: str, key: str) -> bool:
@@ -127,21 +168,33 @@ def load_config(path: Path) -> ChargeConfig:
                     f"{path}:{lineno}: limit must be one of "
                     f"{', '.join(str(v) for v in ALLOWED_LIMITS)}")
             config.limit = limit
+        elif key.startswith("tune."):
+            name = key[5:]
+            if name not in TUNING_SPECS:
+                raise ConfigError(f"{path}:{lineno}: unknown tuning knob {name!r}")
+            try:
+                config.tuning[name] = int(value)
+            except ValueError as error:
+                raise ConfigError(
+                    f"{path}:{lineno}: tuning {name} must be an integer") from error
         else:
             raise ConfigError(f"{path}:{lineno}: unknown key {key!r}")
     return config.validated()
 
 
 def format_config(config: ChargeConfig) -> str:
-    return "\n".join([
+    lines = [
         "# Charging control policy for elish-charge-control.",
         "# enabled=false leaves normal charging untouched; when enabled, paused",
         "# stops charging now and limit holds charging at 50, 80 or 90 percent.",
         f"enabled={'true' if config.enabled else 'false'}",
         f"paused={'true' if config.paused else 'false'}",
         f"limit={config.limit}",
-        "",
-    ])
+    ]
+    for name in sorted(config.tuning):
+        lines.append(f"tune.{name}={config.tuning[name]}")
+    lines.append("")
+    return "\n".join(lines)
 
 
 def save_config(path: Path, config: ChargeConfig) -> None:
@@ -235,6 +288,41 @@ class KernelControl:
         except (OSError, ValueError):
             return None
 
+    def apply_tuning(self, tuning: dict[str, int]) -> None:
+        for name in sorted(tuning):
+            path = self.debugfs / name
+            if not path.is_file():
+                raise KernelError(f"missing kernel charge tuning file {path}")
+            self._write(name, tuning[name])
+        for name in sorted(tuning):
+            actual = self._read(name)
+            if actual != tuning[name]:
+                raise KernelError(
+                    f"kernel charge tuning readback mismatch for {name} "
+                    f"({actual}/{tuning[name]})")
+
+    def read_tuning(self) -> dict[str, int]:
+        result = {}
+        for name, spec in TUNING_SPECS.items():
+            value = self.optional(name)
+            result[name] = spec["default"] if value is None else value
+        return result
+
+    def default_tuning(self) -> dict[str, int]:
+        return {name: spec["default"] for name, spec in TUNING_SPECS.items()}
+
+    def state_summary(self) -> dict[str, str]:
+        try:
+            text = (self.debugfs / "state").read_text()
+        except OSError:
+            return {}
+        result = {}
+        for token in text.split():
+            key, sep, value = token.partition("=")
+            if sep:
+                result[key] = value
+        return result
+
     def battery(self) -> tuple[int, str]:
         capacity = -1
         status = "Unknown"
@@ -272,6 +360,8 @@ class ChargeController:
     def apply_kernel(self) -> bool:
         try:
             self.kernel.apply(self.config)
+            if self.config.tuning:
+                self.kernel.apply_tuning(self.config.tuning)
         except KernelError as error:
             self.kernel_error = str(error)
             log(f"error: {self.kernel_error}")
@@ -295,7 +385,8 @@ class ChargeController:
         return True
 
     def persist_and_apply(self, enabled: bool, paused: bool, limit: int) -> None:
-        config = ChargeConfig(bool(enabled), bool(paused), int(limit)).validated()
+        config = ChargeConfig(bool(enabled), bool(paused), int(limit),
+                              dict(self.config.tuning)).validated()
         try:
             save_config(self.config_path, config)
         except OSError as error:
@@ -308,11 +399,56 @@ class ChargeController:
         log(f"applied enabled={config.enabled} paused={config.paused} "
             f"limit={config.limit}%")
 
+    def persist_and_apply_tuning(self, tuning: dict) -> None:
+        clean = validate_tuning(tuning)
+        merged = dict(self.config.tuning)
+        merged.update(clean)
+        config = ChargeConfig(self.config.enabled, self.config.paused,
+                              self.config.limit, merged).validated()
+        try:
+            save_config(self.config_path, config)
+        except OSError as error:
+            self.config_error = f"cannot save {self.config_path}: {error}"
+            raise ConfigError(self.config_error) from error
+        self.config = config
+        self.config_error = ""
+        try:
+            self.kernel.apply_tuning(config.tuning)
+        except KernelError as error:
+            self.kernel_error = str(error)
+            log(f"error: {self.kernel_error}")
+            raise
+        self.kernel_error = ""
+        log(f"applied tuning {config.tuning}")
+
+    def reset_tuning(self) -> None:
+        config = ChargeConfig(self.config.enabled, self.config.paused,
+                              self.config.limit, {}).validated()
+        try:
+            save_config(self.config_path, config)
+        except OSError as error:
+            self.config_error = f"cannot save {self.config_path}: {error}"
+            raise ConfigError(self.config_error) from error
+        self.config = config
+        self.config_error = ""
+        try:
+            self.kernel.apply_tuning(self.kernel.default_tuning())
+        except KernelError as error:
+            self.kernel_error = str(error)
+            log(f"error: {self.kernel_error}")
+            raise
+        self.kernel_error = ""
+        log("reset tuning to kernel defaults")
+
     def restore_defaults(self) -> None:
         try:
             self.kernel.apply(ChargeConfig())
         except KernelError as error:
             log(f"warning: cannot restore default charge control: {error}")
+        try:
+            self.kernel.apply_tuning(self.kernel.default_tuning())
+        except KernelError as error:
+            log(f"warning: cannot restore default charge tuning: {error}")
 
     def status(self) -> dict:
         hold = None
@@ -329,6 +465,13 @@ class ChargeController:
         bypass_state = self.kernel.optional("charge_bypass")
         bypass_icl = self.kernel.optional("bypass_icl")
         capacity, battery_status = self.kernel.battery()
+        tuning = self.kernel.read_tuning()
+        summary = self.kernel.state_summary()
+        def summary_int(name: str, fallback: int) -> int:
+            try:
+                return int(summary[name])
+            except (KeyError, ValueError):
+                return fallback
         errors = [error for error in
                   (self.config_error, self.kernel_error or kernel_error) if error]
         return {
@@ -342,6 +485,11 @@ class ChargeController:
             "bypass_icl": bypass_icl if bypass_icl and bypass_icl > 0 else 0,
             "capacity": capacity,
             "battery_status": battery_status,
+            "tuning": tuning,
+            "eff_fcc": summary_int("eff_fcc", 0),
+            "eff_fv": summary_int("eff_fv", 0),
+            "fcc_source": summary.get("fcc_source", ""),
+            "jeita_zone": summary_int("jeita_zone", -1),
             "error": "; ".join(errors),
         }
 
@@ -350,6 +498,7 @@ def status_variant(controller: ChargeController):
     from gi.repository import GLib
 
     status = controller.status()
+    tuning = status["tuning"]
     return GLib.Variant("a{sv}", {
         "Enabled": GLib.Variant("b", status["enabled"]),
         "Paused": GLib.Variant("b", status["paused"]),
@@ -361,6 +510,17 @@ def status_variant(controller: ChargeController):
         "BypassIcl": GLib.Variant("u", status["bypass_icl"]),
         "Capacity": GLib.Variant("i", status["capacity"]),
         "BatteryStatus": GLib.Variant("s", status["battery_status"]),
+        "ChargeFcc": GLib.Variant("t", tuning["charge_fcc"]),
+        "FvUv": GLib.Variant("t", tuning["fv_uv"]),
+        "FvFfcUv": GLib.Variant("t", tuning["fv_ffc_uv"]),
+        "StepEnable": GLib.Variant("b", bool(tuning["step_enable"])),
+        "ThermalAuto": GLib.Variant("b", bool(tuning["thermal_auto"])),
+        "ThermalLevel": GLib.Variant("u", tuning["thermal_level"]),
+        "RechargeDelta": GLib.Variant("u", tuning["recharge_delta"]),
+        "EffFcc": GLib.Variant("t", status["eff_fcc"]),
+        "EffFv": GLib.Variant("t", status["eff_fv"]),
+        "FccSource": GLib.Variant("s", status["fcc_source"]),
+        "JeitaZone": GLib.Variant("i", status["jeita_zone"]),
         "Error": GLib.Variant("s", status["error"]),
     })
 
@@ -388,6 +548,38 @@ def serve(controller: ChargeController) -> int:
             enabled, paused, limit = parameters.unpack()
             try:
                 controller.persist_and_apply(enabled, paused, limit)
+            except ConfigError as error:
+                invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.InvalidArgs", str(error))
+            except KernelError as error:
+                invocation.return_dbus_error(DBUS_FAILED, str(error))
+            else:
+                invocation.return_value(None)
+            return
+        if method == "ApplyTuning":
+            raw = parameters.unpack()[0]
+            tuning = {}
+            try:
+                for key, value in raw.items():
+                    if hasattr(value, "unpack"):
+                        value = value.unpack()
+                    if isinstance(value, bool):
+                        value = int(value)
+                    if not isinstance(value, int):
+                        raise ConfigError(f"tuning {key} must be an integer")
+                    tuning[str(key)] = value
+                controller.persist_and_apply_tuning(tuning)
+            except ConfigError as error:
+                invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.InvalidArgs", str(error))
+            except KernelError as error:
+                invocation.return_dbus_error(DBUS_FAILED, str(error))
+            else:
+                invocation.return_value(None)
+            return
+        if method == "ResetTuning":
+            try:
+                controller.reset_tuning()
             except ConfigError as error:
                 invocation.return_dbus_error(
                     "org.freedesktop.DBus.Error.InvalidArgs", str(error))

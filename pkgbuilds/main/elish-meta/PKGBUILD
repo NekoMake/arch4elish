@@ -5,13 +5,14 @@ _nodeps=true
 pkgname=elish-meta
 pkgdesc="Meta package for the arch4elish component packages and audio plugins"
 pkgver=1.0
-pkgrel=1
+pkgrel=2
 _arches=specific
 arch=(aarch64)
 license=(GPL-3.0-or-later)
 depends=(
     elish-base-config
     elish-boot
+    elish-panel-extensions
     elish-charge-control
     elish-display-color
     elish-sensors

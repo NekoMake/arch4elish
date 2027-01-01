@@ -1,0 +1,8 @@
+// Allow the single-user desktop (wheel group) to set the next boot target
+// from the Denial Panel extension without an interactive polkit prompt.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.elish.boot-control.set-request" &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "org.elish.charge-control",
+  "name": {
+    "en": "Charging Control",
+    "zh-Hans": "充电控制"
+  },
+  "description": {
+    "en": "Pause charging or hold the battery at 50, 80 or 90 percent through the elish charge-control D-Bus service.",
+    "zh-Hans": "通过 elish 充电控制 D-Bus 服务暂停充电，或将充电上限设为 50/80/90%。"
+  },
+  "version": "1.0.0",
+  "icon": "battery",
+  "script": {
+    "engine": "quickjs",
+    "entry": "main.js"
+  }
+}

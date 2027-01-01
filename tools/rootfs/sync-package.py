@@ -31,7 +31,16 @@ PACKAGES = {
         "etc/udev/rules.d/60-dma_heap.rules",
     ],
     "elish-boot": [
+        "etc/dbus-1/system.d/org.elish.BootControl.conf",
+        "etc/polkit-1/rules.d/50-elish-boot-control.rules",
+        "etc/systemd/system/elish-boot-control.service",
+        "etc/systemd/system/multi-user.target.wants/elish-boot-control.service",
+        "usr/local/bin/elish-boot-control",
         "usr/local/bin/elish-next-boot",
+        "usr/share/polkit-1/actions/org.elish.boot-control.policy",
+    ],
+    "elish-panel-extensions": [
+        "usr/share/denial-panel/extensions/",
     ],
     "elish-charge-control": [
         "etc/elish-charge-control.conf",
@@ -39,8 +48,8 @@ PACKAGES = {
         "etc/systemd/system/elish-charge-control.service",
         "etc/systemd/system/multi-user.target.wants/elish-charge-control.service",
         "usr/local/bin/elish-charge-control",
-        "usr/local/bin/elish-charge-control-app",
-        "usr/share/applications/org.elish.ChargingControl.desktop",
+        # The old GTK charging app and its desktop entry were folded into
+        # org.elish.charge-control (Denial Panel).
     ],
     "elish-display-color": [
         "etc/polkit-1/rules.d/50-elish-colord.rules",
@@ -48,10 +57,8 @@ PACKAGES = {
         "usr/lib/systemd/user/elish-display-color.service",
         "usr/lib/systemd/user/graphical-session.target.wants/elish-display-color.service",
         "usr/local/bin/elish-display-color",
-        "usr/local/bin/elish-display-color-app",
         "usr/local/bin/elish-hdr",
         "usr/local/lib/elish-display-color/generate-icc.py",
-        "usr/share/applications/org.elish.DisplayColor.desktop",
         "usr/share/color/icc/elish/",
     ],
     "elish-sensors": [

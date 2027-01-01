@@ -6,15 +6,13 @@ _nodeps=true
 pkgname=elish-display-color
 pkgdesc="Display color/HDR/CABC control for elish"
 pkgver=1.0
-pkgrel=1
+pkgrel=3
 _arches=specific
 arch=(aarch64)
 license=(GPL-3.0-or-later)
 depends=(
     python
     python-gobject
-    gtk4
-    libadwaita
     polkit
     systemd
 )

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "org.elish.speaker-tuning",
+  "name": {
+    "en": "Speaker Sound",
+    "zh-Hans": "扬声器音质"
+  },
+  "description": {
+    "en": "10-band speaker equalizer curves plus dynamic-compression presets for the Xiaomi Pad 5 Pro hardware speaker path.",
+    "zh-Hans": "小米平板 5 Pro 扬声器硬件链路的 10 段均衡曲线与动态压缩预设。"
+  },
+  "version": "1.0.0",
+  "icon": "speaker",
+  "script": {
+    "engine": "quickjs",
+    "entry": "main.js"
+  }
+}

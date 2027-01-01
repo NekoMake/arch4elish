@@ -37,6 +37,7 @@ main/elish-keyring
 main/elish-meta
 main/elish-base-config
 main/elish-boot
+main/elish-panel-extensions
 main/elish-charge-control
 main/elish-display-color
 main/elish-sensors

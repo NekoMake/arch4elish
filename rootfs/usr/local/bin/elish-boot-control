@@ -1,0 +1,295 @@
+#!/usr/bin/python3
+"""Privileged D-Bus service for the elish kShim/UEFI next-boot selector.
+
+The panel extension runs as the desktop user and cannot open the active boot
+partition for writing.  This small system service wraps the existing
+elish-next-boot tool, checks the caller through polkit, and exposes only:
+
+  * GetStatus() -> status dictionary (read-only, no polkit prompt)
+  * SetRequest(target, reboot) -> write android/uefi/auto request page
+
+It never selects an A/B slot, never flashes a partition and never reboots
+unless the caller explicitly passes reboot=true.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+
+BUS_NAME = "org.elish.BootControl"
+OBJECT_PATH = "/org/elish/BootControl"
+INTERFACE = "org.elish.BootControl1"
+ACTION_ID = "org.elish.boot-control.set-request"
+DBUS_FAILED = "org.elish.BootControl.Error.Failed"
+NEXT_BOOT = os.environ.get("ELISH_NEXT_BOOT", "/usr/local/bin/elish-next-boot")
+TARGETS = ("android", "uefi", "auto")
+
+INTROSPECTION_XML = """<node>
+  <interface name="org.elish.BootControl1">
+    <method name="GetStatus">
+      <arg name="status" type="a{sv}" direction="out"/>
+    </method>
+    <method name="SetRequest">
+      <arg name="target" type="s" direction="in"/>
+      <arg name="reboot" type="b" direction="in"/>
+    </method>
+  </interface>
+</node>"""
+
+
+def log(message: str) -> None:
+    print(f"elish-boot-control: {message}", file=sys.stderr, flush=True)
+
+
+def parse_status(text: str) -> dict:
+    status = {
+        "slot": "unknown",
+        "device": "",
+        "combined": False,
+        "request_available": False,
+        "request_valid": False,
+        "request_target": "none",
+        "request_generation": 0,
+        "default_name": "",
+        "timeout_ms": 0,
+        "error": "",
+    }
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key == "slot":
+            status["slot"] = value
+        elif key == "device":
+            status["device"] = value
+        elif key == "combined":
+            status["combined"] = value == "yes"
+        elif key == "request_available":
+            status["request_available"] = value == "yes"
+        elif key == "request_valid":
+            status["request_valid"] = value == "yes"
+        elif key == "request_target":
+            status["request_target"] = value
+        elif key == "request_generation":
+            try:
+                status["request_generation"] = int(value)
+            except ValueError:
+                pass
+        elif key == "default_name":
+            status["default_name"] = value
+        elif key == "timeout_ms":
+            try:
+                status["timeout_ms"] = int(value)
+            except ValueError:
+                pass
+    return status
+
+
+def run_next_boot(args: list[str], timeout: int = 20) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [NEXT_BOOT, *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def read_status() -> dict:
+    try:
+        result = run_next_boot(["status"])
+    except (OSError, subprocess.SubprocessError) as error:
+        return {"error": str(error)}
+    if result.returncode != 0:
+        message = (result.stderr or result.stdout or "status failed").strip()
+        return {"error": message}
+    status = parse_status(result.stdout)
+    return status
+
+
+def status_variant(status: dict):
+    from gi.repository import GLib
+
+    return GLib.Variant("a{sv}", {
+        "Slot": GLib.Variant("s", str(status.get("slot", "unknown"))),
+        "Device": GLib.Variant("s", str(status.get("device", ""))),
+        "Combined": GLib.Variant("b", bool(status.get("combined", False))),
+        "RequestAvailable": GLib.Variant(
+            "b", bool(status.get("request_available", False))),
+        "RequestValid": GLib.Variant("b", bool(status.get("request_valid", False))),
+        "RequestTarget": GLib.Variant(
+            "s", str(status.get("request_target", "none"))),
+        "RequestGeneration": GLib.Variant(
+            "t", int(status.get("request_generation", 0))),
+        "DefaultName": GLib.Variant("s", str(status.get("default_name", ""))),
+        "TimeoutMs": GLib.Variant("u", int(status.get("timeout_ms", 0))),
+        "Error": GLib.Variant("s", str(status.get("error", ""))),
+    })
+
+
+def check_authorization(sender: str) -> tuple[bool, str]:
+    """Check org.elish.boot-control.set-request for the caller."""
+    try:
+        from gi.repository import Gio, GLib
+    except ImportError as error:
+        return False, f"PyGObject unavailable: {error}"
+
+    connection = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    try:
+        proxy = Gio.DBusProxy.new_sync(
+            connection,
+            Gio.DBusProxyFlags.NONE,
+            None,
+            "org.freedesktop.PolicyKit1",
+            "/org/freedesktop/PolicyKit1/Authority",
+            "org.freedesktop.PolicyKit1.Authority",
+            None,
+        )
+        # Polkit identifies D-Bus callers by their unique bus name; the
+        # subject carries the sender name and polkit resolves its credentials.
+        subject = GLib.Variant("(sa{sv})", (
+            "system-bus-name",
+            {"name": GLib.Variant("s", sender)},
+        ))
+        details = GLib.Variant("a{ss}", {})
+        flags = GLib.Variant("u", 1)  # AllowUserInteraction
+        cancel_id = GLib.Variant("s", "")
+        # Build the nested tuple explicitly: PyGObject's format-string
+        # constructor cannot serialize a pre-built (sa{sv}) Variant or a raw
+        # int inside a nested tuple here (it raises TypeError, leaving the
+        # D-Bus call unanswered).
+        request = GLib.Variant.new_tuple(
+            subject,
+            GLib.Variant("s", ACTION_ID),
+            details,
+            flags,
+            cancel_id,
+        )
+        result = proxy.call_sync(
+            "CheckAuthorization",
+            request,
+            Gio.DBusCallFlags.NONE,
+            30000,
+            None,
+        )
+        authorized, _challenge, _details = result.unpack()[0]
+        if authorized:
+            return True, ""
+        return False, "polkit authorization denied"
+    except GLib.Error as error:
+        return False, f"polkit check failed: {error.message}"
+
+
+def serve() -> int:
+    try:
+        from gi.repository import Gio, GLib
+    except ImportError as error:
+        log(f"error: PyGObject is unavailable: {error}")
+        return 1
+
+    loop = GLib.MainLoop()
+    status = 0
+    registration = None
+    owner_id = None
+
+    def method_call(connection, sender, path, interface, method, parameters,
+                    invocation):
+        if method == "GetStatus":
+            invocation.return_value(
+                GLib.Variant.new_tuple(status_variant(read_status())))
+            return
+        if method == "SetRequest":
+            target, reboot = parameters.unpack()
+            if target not in TARGETS:
+                invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.InvalidArgs",
+                    f"target must be one of {', '.join(TARGETS)}")
+                return
+            try:
+                allowed, reason = check_authorization(sender)
+            except Exception as error:  # never leave a D-Bus call unanswered
+                log(f"error: authorization check failed: {error}")
+                invocation.return_dbus_error(DBUS_FAILED, str(error))
+                return
+            if not allowed:
+                invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.AccessDenied", reason)
+                return
+            args = ["request", target]
+            if reboot:
+                args.append("--reboot")
+            try:
+                result = run_next_boot(args, timeout=30)
+            except (OSError, subprocess.SubprocessError) as error:
+                invocation.return_dbus_error(DBUS_FAILED, str(error))
+                return
+            if result.returncode != 0:
+                message = (result.stderr or result.stdout or "request failed").strip()
+                invocation.return_dbus_error(DBUS_FAILED, message)
+                return
+            log(f"{sender} requested target={target} reboot={reboot}")
+            invocation.return_value(None)
+            return
+        invocation.return_dbus_error(
+            "org.freedesktop.DBus.Error.UnknownMethod",
+            f"Unknown method {method}")
+
+    def stop_with_error(message: str):
+        nonlocal status
+        log(f"error: {message}")
+        status = 1
+        loop.quit()
+
+    def bus_acquired(connection, name):
+        nonlocal registration
+        node = Gio.DBusNodeInfo.new_for_xml(INTROSPECTION_XML)
+        registration = connection.register_object(
+            OBJECT_PATH, node.interfaces[0], method_call, None, None)
+        if registration is None:
+            stop_with_error("could not register the D-Bus object")
+            return
+        log(f"registered {OBJECT_PATH}")
+
+    def name_acquired(_connection, name):
+        log(f"owning {name} on the system bus")
+
+    def name_lost(_connection, name):
+        stop_with_error(
+            f"cannot own {name} on the system bus (check D-Bus policy)")
+
+    def stop():
+        loop.quit()
+        return GLib.SOURCE_CONTINUE
+
+    source_ids = [
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, stop),
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 2, stop),
+    ]
+    owner_id = Gio.bus_own_name(
+        Gio.BusType.SYSTEM, BUS_NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE,
+        bus_acquired, name_acquired, name_lost)
+    try:
+        loop.run()
+    finally:
+        for source_id in source_ids:
+            GLib.source_remove(source_id)
+        if owner_id is not None:
+            Gio.bus_unown_name(owner_id)
+        registration = None
+    return status
+
+
+def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--status":
+        status = read_status()
+        print(json.dumps(status, indent=2, sort_keys=True))
+        return 0 if not status.get("error") else 1
+    return serve()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
